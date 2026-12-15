@@ -1,0 +1,45 @@
+emu	sanity	PASS	4.13	
+emu	gms	PASS	0.78	
+emu	compose_click	PASS	3.02	
+emu	webview_in_test	PASS	2.40	
+emu	uiautomator_cross_pkg	PASS	3.34	
+emu	multiprocess	PASS	1.20	
+emu	camera	PASS	0.52	
+emu	mock_location	PASS	6.54	
+emu	lifecycle_stop	PASS	2.47	
+emu	deep_link	PASS	0.53	
+emu	deep_link_with_pkg	PASS	0.63	
+emu	offline_toggle	PASS	1.66	
+emu	permission_revoke	PASS	0.49	
+emu	permission_dialog	PASS	3.94	
+emu	tablet_size	PASS	0.64	
+sim	sanity	PASS	0.55	
+sim	gms	FAIL	0.50	java.lang.AssertionError: com.google.android.gms is not installed
+sim	compose_click	PASS	0.88	
+sim	webview_in_test	FAIL	0.49	java.lang.AssertionError: WebView failed: android.util.AndroidRuntimeException: android.util.AndroidRuntimeException: android.webkit.WebViewFactory$MissingWebViewPackageException: Failed to load WebView provider: No WebV
+sim	uiautomator_cross_pkg	FAIL	25.67	java.lang.AssertionError: no other app's UI visible after pressHome (current: null)
+sim	multiprocess	FAIL	0.49	java.lang.AssertionError: service ran in the test's own process. Actual: 39989
+sim	camera	FAIL	0.50	java.lang.AssertionError: no cameras
+sim	mock_location	FAIL	20.63	java.lang.AssertionError: no fix near 52.2297,21.0122 from providers [passive, gps, network, fused]
+sim	lifecycle_stop	FAIL	0.60	java.lang.AssertionError: could not open the home screen: android.content.ActivityNotFoundException: No Activity found to handle Intent { act=android.intent.action.MAIN cat=[android.intent.category.HOME] flg=0x10000000 x
+sim	deep_link	FAIL	0.51	java.lang.AssertionError: deep link never reached ProbeDeepLinkActivity (events: [process start 42387, net available])
+sim	deep_link_with_pkg	PASS	0.49	
+sim	offline_toggle	FAIL	0.62	java.lang.AssertionError: app never saw its network drop (last events: [MainActivity onStop, MainActivity onDestroy, process start 43935, net available])
+sim	permission_revoke	FAIL	0.50	java.lang.AssertionError: ACCESS_FINE_LOCATION still granted after pm revoke expected:<-1> but was:<0>
+sim	permission_dialog	FAIL	11.53	java.lang.AssertionError: no permission dialog appeared (events: [ProbePermissionActivity onPause, ProbePermissionActivity onStop, ProbePermissionActivity onDestroy])
+sim	tablet_size	FAIL	0.49	java.lang.AssertionError: smallestScreenWidthDp=411 after wm size 1600x2560, density 320 (want >= 600)
+box	sanity	PASS	0.39	
+box	gms	FAIL	0.39	java.lang.AssertionError: com.google.android.gms is not installed
+box	compose_click	PASS	1.91	
+box	webview_in_test	PASS	0.54	
+box	uiautomator_cross_pkg	PASS	2.57	
+box	multiprocess	PASS	0.53	
+box	camera	FAIL	0.39	java.lang.AssertionError: no cameras
+box	mock_location	PASS	5.66	
+box	lifecycle_stop	PASS	1.10	
+box	deep_link	PASS	0.37	
+box	deep_link_with_pkg	PASS	0.40	
+box	offline_toggle	PASS	0.42	
+box	permission_revoke	PASS	0.47	
+box	permission_dialog	PASS	2.48	
+box	tablet_size	PASS	0.40	

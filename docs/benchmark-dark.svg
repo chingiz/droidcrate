@@ -1,0 +1,60 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="920" height="364" viewBox="0 0 920 364" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" role="img">
+  <title>droidcrate vs the Android Emulator: RAM, CPU, start time and droidsim limits covered</title>
+  <text x="0.0" y="16.0" font-size="15" font-weight="600" fill="#efefef" text-anchor="start">RAM used on the Mac</text>
+  <text x="0.0" y="35.0" font-size="12" font-weight="400" fill="#9c9c9c" text-anchor="start">idle, GB · lower is better</text>
+  <text x="0.0" y="65.5" font-size="13" font-weight="400" fill="#efefef" text-anchor="start">droidcrate sim</text>
+  <path d="M150.0,52.0 H156.2 Q160.2,52.0 160.2,56.0 V66.0 Q160.2,70.0 156.2,70.0 H150.0 Z" fill="#338ced"/>
+  <text x="166.2" y="65.5" font-size="13" font-weight="600" fill="#efefef" text-anchor="start">0.33</text>
+  <text x="0.0" y="95.5" font-size="13" font-weight="400" fill="#efefef" text-anchor="start">droidcrate box</text>
+  <path d="M150.0,82.0 H263.7 Q267.7,82.0 267.7,86.0 V96.0 Q267.7,100.0 263.7,100.0 H150.0 Z" fill="#338ced"/>
+  <text x="273.7" y="95.5" font-size="13" font-weight="600" fill="#efefef" text-anchor="start">3.7</text>
+  <text x="0.0" y="125.5" font-size="13" font-weight="400" fill="#efefef" text-anchor="start">Android Emulator</text>
+  <path d="M150.0,112.0 H370.0 Q374.0,112.0 374.0,116.0 V126.0 Q374.0,130.0 370.0,130.0 H150.0 Z" fill="#7d7d7d"/>
+  <text x="380.0" y="125.5" font-size="13" font-weight="600" fill="#efefef" text-anchor="start">7.1</text>
+  <line x1="150.0" y1="48.0" x2="150.0" y2="134.0" stroke="#474747" stroke-width="1"/>
+  <text x="484.0" y="16.0" font-size="15" font-weight="600" fill="#efefef" text-anchor="start">CPU to run the 15-test suite</text>
+  <text x="484.0" y="35.0" font-size="12" font-weight="400" fill="#9c9c9c" text-anchor="start">core-seconds · lower is better</text>
+  <text x="484.0" y="65.5" font-size="13" font-weight="400" fill="#efefef" text-anchor="start">droidcrate sim</text>
+  <path d="M634.0,52.0 H638.7 Q642.7,52.0 642.7,56.0 V66.0 Q642.7,70.0 638.7,70.0 H634.0 Z" fill="#338ced"/>
+  <text x="648.7" y="65.5" font-size="13" font-weight="600" fill="#efefef" text-anchor="start">7</text>
+  <text x="484.0" y="95.5" font-size="13" font-weight="400" fill="#efefef" text-anchor="start">droidcrate box</text>
+  <path d="M634.0,82.0 H654.5 Q658.5,82.0 658.5,86.0 V96.0 Q658.5,100.0 654.5,100.0 H634.0 Z" fill="#338ced"/>
+  <text x="664.5" y="95.5" font-size="13" font-weight="600" fill="#efefef" text-anchor="start">21</text>
+  <text x="484.0" y="125.5" font-size="13" font-weight="400" fill="#efefef" text-anchor="start">Android Emulator</text>
+  <path d="M634.0,112.0 H854.0 Q858.0,112.0 858.0,116.0 V126.0 Q858.0,130.0 854.0,130.0 H634.0 Z" fill="#7d7d7d"/>
+  <text x="864.0" y="125.5" font-size="13" font-weight="600" fill="#efefef" text-anchor="start">190</text>
+  <line x1="634.0" y1="48.0" x2="634.0" y2="134.0" stroke="#474747" stroke-width="1"/>
+  <text x="0.0" y="186.0" font-size="15" font-weight="600" fill="#efefef" text-anchor="start">Time until adb works</text>
+  <text x="0.0" y="205.0" font-size="12" font-weight="400" fill="#9c9c9c" text-anchor="start">seconds · lower is better</text>
+  <text x="0.0" y="235.5" font-size="13" font-weight="400" fill="#efefef" text-anchor="start">sim</text>
+  <path d="M150.0,222.0 H155.1 Q159.1,222.0 159.1,226.0 V236.0 Q159.1,240.0 155.1,240.0 H150.0 Z" fill="#338ced"/>
+  <text x="165.1" y="235.5" font-size="13" font-weight="600" fill="#efefef" text-anchor="start">0.6</text>
+  <text x="0.0" y="265.5" font-size="13" font-weight="400" fill="#efefef" text-anchor="start">box, VM running</text>
+  <path d="M150.0,252.0 H229.8 Q233.8,252.0 233.8,256.0 V266.0 Q233.8,270.0 229.8,270.0 H150.0 Z" fill="#338ced"/>
+  <text x="239.8" y="265.5" font-size="13" font-weight="600" fill="#efefef" text-anchor="start">5.7</text>
+  <text x="0.0" y="295.5" font-size="13" font-weight="400" fill="#efefef" text-anchor="start">box, VM stopped</text>
+  <path d="M150.0,282.0 H370.0 Q374.0,282.0 374.0,286.0 V296.0 Q374.0,300.0 370.0,300.0 H150.0 Z" fill="#338ced"/>
+  <text x="380.0" y="295.5" font-size="13" font-weight="600" fill="#efefef" text-anchor="start">15.3</text>
+  <text x="0.0" y="325.5" font-size="13" font-weight="400" fill="#efefef" text-anchor="start">emulator, snapshot</text>
+  <path d="M150.0,312.0 H187.5 Q191.5,312.0 191.5,316.0 V326.0 Q191.5,330.0 187.5,330.0 H150.0 Z" fill="#7d7d7d"/>
+  <text x="197.5" y="325.5" font-size="13" font-weight="600" fill="#efefef" text-anchor="start">2.8</text>
+  <text x="0.0" y="355.5" font-size="13" font-weight="400" fill="#efefef" text-anchor="start">emulator, cold boot</text>
+  <path d="M150.0,342.0 H351.4 Q355.4,342.0 355.4,346.0 V356.0 Q355.4,360.0 351.4,360.0 H150.0 Z" fill="#7d7d7d"/>
+  <text x="361.4" y="355.5" font-size="13" font-weight="600" fill="#efefef" text-anchor="start">14.0</text>
+  <line x1="150.0" y1="218.0" x2="150.0" y2="364.0" stroke="#474747" stroke-width="1"/>
+  <text x="484.0" y="186.0" font-size="15" font-weight="600" fill="#efefef" text-anchor="start">droidsim limits covered</text>
+  <text x="484.0" y="205.0" font-size="12" font-weight="400" fill="#9c9c9c" text-anchor="start">probes passed, of 15 · higher is better</text>
+  <text x="484.0" y="235.5" font-size="13" font-weight="400" fill="#efefef" text-anchor="start">droidcrate sim</text>
+  <path d="M634.0,222.0 H854.0 Q858.0,222.0 858.0,226.0 V236.0 Q858.0,240.0 854.0,240.0 H634.0 Z" fill="#1c2c42"/>
+  <path d="M634.0,222.0 H674.8 Q678.8,222.0 678.8,226.0 V236.0 Q678.8,240.0 674.8,240.0 H634.0 Z" fill="#338ced"/>
+  <text x="684.8" y="235.5" font-size="13" font-weight="600" fill="#efefef" text-anchor="start">3 / 15</text>
+  <text x="484.0" y="265.5" font-size="13" font-weight="400" fill="#efefef" text-anchor="start">droidcrate box</text>
+  <path d="M634.0,252.0 H854.0 Q858.0,252.0 858.0,256.0 V266.0 Q858.0,270.0 854.0,270.0 H634.0 Z" fill="#1c2c42"/>
+  <path d="M634.0,252.0 H824.1 Q828.1,252.0 828.1,256.0 V266.0 Q828.1,270.0 824.1,270.0 H634.0 Z" fill="#338ced"/>
+  <text x="834.1" y="265.5" font-size="13" font-weight="600" fill="#efefef" text-anchor="start">13 / 15</text>
+  <text x="484.0" y="295.5" font-size="13" font-weight="400" fill="#efefef" text-anchor="start">Android Emulator</text>
+  <path d="M634.0,282.0 H854.0 Q858.0,282.0 858.0,286.0 V296.0 Q858.0,300.0 854.0,300.0 H634.0 Z" fill="#262a30"/>
+  <path d="M634.0,282.0 H854.0 Q858.0,282.0 858.0,286.0 V296.0 Q858.0,300.0 854.0,300.0 H634.0 Z" fill="#7d7d7d"/>
+  <text x="864.0" y="295.5" font-size="13" font-weight="600" fill="#efefef" text-anchor="start">15 / 15</text>
+  <line x1="634.0" y1="218.0" x2="634.0" y2="304.0" stroke="#474747" stroke-width="1"/>
+</svg>

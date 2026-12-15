@@ -1,0 +1,62 @@
+# Lima VM that hosts redroid (Android-in-container) on Apple Silicon.
+# Uses Apple's Virtualization.framework (vz), Ubuntu 24.04 arm64.
+# Created by: droidcrate up
+vmType: vz
+arch: aarch64
+cpus: 4
+memory: 4GiB
+disk: 30GiB
+
+images:
+  - location: "https://cloud-images.ubuntu.com/releases/24.04/release/ubuntu-24.04-server-cloudimg-arm64.img"
+    arch: aarch64
+
+# No host folders are shared with the VM; APKs are copied in on demand.
+mounts: []
+
+# We use the distro's Docker, not Lima's bundled containerd.
+containerd:
+  system: false
+  user: false
+
+# adb ports for redroid instances: 127.0.0.1:5600-5619 on the Mac.
+portForwards:
+  - guestIP: "127.0.0.1"
+    guestPortRange: [5600, 5619]
+    hostPortRange: [5600, 5619]
+
+provision:
+  - mode: system
+    script: |
+      #!/bin/bash
+      set -eux
+      export DEBIAN_FRONTEND=noninteractive
+      apt-get update
+      apt-get install -y docker.io "linux-modules-extra-$(uname -r)" || apt-get install -y docker.io linux-modules-extra-generic
+
+      # binder is mandatory for redroid; ashmem is optional (memfd is used instead).
+      # Ubuntu's kernel builds binder with binderfs, so `devices=` creates no /dev/binder*
+      # nodes here: redroid mounts binderfs itself. The option and chmod only matter on
+      # kernels without binderfs.
+      cat >/etc/modules-load.d/droidcrate.conf <<'EOF'
+      binder_linux
+      EOF
+      cat >/etc/modprobe.d/droidcrate.conf <<'EOF'
+      options binder_linux devices="binder,hwbinder,vndbinder"
+      EOF
+      modprobe binder_linux devices="binder,hwbinder,vndbinder"
+      chmod 666 /dev/binder* 2>/dev/null || true
+      systemctl enable --now docker
+
+probes:
+  - description: "binder kernel module loaded"
+    script: |
+      #!/bin/bash
+      set -eu
+      for i in $(seq 1 60); do
+        if lsmod | grep -q binder_linux; then exit 0; fi
+        sleep 2
+      done
+      echo "binder_linux not loaded" >&2
+      exit 1
+    hint: "The VM kernel has no binder module. Run: limactl shell droidcrate -- sudo apt install linux-modules-extra-$(uname -r)"

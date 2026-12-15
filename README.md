@@ -1,0 +1,219 @@
+<h1 align="center">droidcrate</h1>
+
+<p align="center">
+  <b>Run Android apps and tests on an Apple Silicon Mac, without the Android Emulator.</b><br>
+  One CLI, two backends: droidsim when it's enough, real Android in a container when it isn't.
+</p>
+
+<p align="center">
+  <img alt="macOS on Apple Silicon" src="https://img.shields.io/badge/macOS-Apple%20Silicon-111?logo=apple&logoColor=white">
+  <img alt="Android 15 and 17" src="https://img.shields.io/badge/Android-15%20%C2%B7%2017-3ddc84?logo=android&logoColor=white">
+  <img alt="Written in bash" src="https://img.shields.io/badge/written%20in-bash-4eaa25?logo=gnubash&logoColor=white">
+  <img alt="Version 0.1.0" src="https://img.shields.io/badge/version-0.1.0-257de0">
+</p>
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/benchmark-dark.svg">
+    <img alt="droidcrate vs the Android Emulator. RAM used on the Mac when idle: sim 0.33 GB, box 3.7 GB, emulator 7.1 GB. CPU to run a 15-test suite: sim 7, box 21, emulator 190 core-seconds. Time until adb works: sim 0.6 s, box 5.7 s with the VM running or 15.3 s with it stopped, emulator 2.8 s from a snapshot or 14.0 s cold. droidsim limits covered: sim 3 of 15, box 13 of 15, emulator 15 of 15." src="docs/benchmark-light.svg" width="920">
+  </picture>
+</p>
+
+## Why
+
+The Android Emulator runs everything, but on a 16 GB Mac it takes about 7 GB of RAM, and it keeps three cores busy while your tests run.
+[droidsim](https://developer.android.com/tools/agents/android-cli) (`android apksim`) starts an app in half a second with a third of a GB.
+The catch: it fakes the system services, so permission dialogs, deep links, WebView, multi-process apps, network changes and more don't work. It passes 3 of the 15 probes below.
+
+droidcrate puts both behind one command and adds a second backend, the **box**: [redroid](https://github.com/remote-android/redroid-doc) (Android 15 in Docker) inside a small [Lima](https://lima-vm.io) VM.
+The box has a real `system_server` and passes 13 of the 15 probes, using half the emulator's RAM and a ninth of its CPU.
+`droidcrate run` sends each APK to droidsim unless the APK needs real Android.
+
+| | **sim**: droidsim (`android apksim`) | **box**: redroid in a Lima VM |
+|---|---|---|
+| What it is | Real framework on the host's ART, fake system services, one process | Full Android userspace in a container (real `system_server`) |
+| Android | 17 (API 37) | 15 (API 35) |
+| Ready in | ~0.6 s | ~6 s with the VM up, ~15 s from cold |
+| Memory on the Mac | ~0.3–0.4 GB | ~3.4–3.7 GB (VM capped at 4 GB) |
+| Permission dialogs, `pm revoke` | – | ✅ |
+| Deep links, cross-app UI Automator, lifecycle | – | ✅ |
+| WebView, `android:process`, tablet sizes | – | ✅ |
+| Mock location, network on/off | – | ✅ `droidcrate location`, `droidcrate network` |
+| Google Play services | – | with a GApps image ([see below](#google-play-services)) |
+| Camera | – | – |
+
+## Install
+
+You need an Apple Silicon Mac with [Homebrew](https://brew.sh).
+
+**One-line installer.** It installs everything droidcrate needs (lima, scrcpy, adb, the Android CLI), skips what you already have, then runs `droidcrate doctor`:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/chingiz/droidcrate/main/install.sh | bash
+```
+
+Add `-s -- --up` after `bash` to also create the VM (a few minutes, about 1.5 GB of downloads). Re-run the installer any time to update.
+
+**Homebrew:**
+
+```bash
+brew tap chingiz/droidcrate https://github.com/chingiz/droidcrate
+brew install droidcrate
+brew install --cask android-platform-tools android-cli
+```
+
+> [!NOTE]
+> **While this repository is private**, both need your GitHub login (`gh auth login`):
+> - **Installer:** `gh api repos/chingiz/droidcrate/contents/install.sh -H "Accept: application/vnd.github.raw" | bash`
+> - **Homebrew:** run `gh auth setup-git` once, so Homebrew's `git` can fetch the repo.
+
+**From a clone:**
+
+```bash
+git clone https://github.com/chingiz/droidcrate && cd droidcrate
+ln -s "$PWD/droidcrate" "$(brew --prefix)/bin/droidcrate"
+brew install lima scrcpy && brew install --cask android-platform-tools android-cli
+```
+
+Then, once:
+
+```bash
+droidcrate doctor    # checks the tools
+droidcrate up        # creates the VM: Ubuntu 24.04 + Docker + the binder module
+```
+
+## Use
+
+```bash
+droidcrate run app.apk                          # auto: droidsim, or the box if the APK uses Play services
+droidcrate run app.apk --needs permissions      # box, clean install, real permission dialogs
+droidcrate run app.apk --box --profile tablet   # phone | phone-small | tablet | foldable | tv
+droidcrate run app.apk --headless --timeout 15  # CI launch check: exit 124 = still running = pass
+
+droidcrate serial box                           # prints 127.0.0.1:56xx for adb / Android Studio
+droidcrate window                               # reopen the window on a running box (scrcpy)
+droidcrate screenshot out.png
+droidcrate input tap 500 900
+droidcrate location 52.2297 21.0122             # mock GPS fix (only foreground apps receive it)
+droidcrate network off                          # take the box offline; `network on` brings it back
+droidcrate status
+droidcrate down                                 # stop all instances and the VM
+```
+
+`run` uses the same exit codes as apksim: `0` ok, `1` crashed, `2` couldn't start, `3` ANR, `124` still running at the timeout (the pass case for a launch check).
+
+### How `run` picks a backend
+
+```mermaid
+flowchart LR
+  run["droidcrate run app.apk"] --> flag{"--sim or --box?"}
+  flag -- "--sim" --> sim
+  flag -- "--box" --> box
+  flag -- neither --> needs{"--needs …, or Play services<br/>in the manifest?"}
+  needs -- yes --> box["box<br/>redroid 15 in a Lima VM<br/>real system_server"]
+  needs -- no --> sim["sim<br/>droidsim on host ART<br/>~0.6 s, ~0.3 GB"]
+```
+
+The manifest check uses `aapt2` from the Android SDK's build-tools, if it's installed. Without it, everything goes to sim unless you pass `--needs` or `--box`.
+
+## Split your instrumented tests
+
+1. Copy [`testing/NeedsFullAndroid.kt`](testing/NeedsFullAndroid.kt) into your test sources and fix its package.
+2. Put `@NeedsFullAndroid` on tests that need real Android.
+3. From the project root:
+
+```bash
+droidcrate test --annotation com.yourapp.testing.NeedsFullAndroid
+```
+
+Tests without the annotation run on droidsim, and annotated ones run on the box. This uses AndroidJUnitRunner's own `annotation` and `notAnnotation` arguments, so nothing else in your project changes.
+
+## Benchmarks
+
+Measured on an M5 MacBook Air (10 cores, 16 GB, macOS 27) with one backend running at a time, against the Android Emulator 37.3 running an API 37 Google Play image.
+The full write-up is in [bench/RESULTS.md](bench/RESULTS.md), and the raw numbers are in [`bench/results/`](bench/results).
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/latency-dark.svg">
+  <img alt="Day-to-day latency, median seconds. adb install: sim 0.25, box 0.09, emulator 0.43. Cold app start: sim 0.53, box 0.40, emulator 0.87. One-test round trip: sim 0.49, box 0.40, emulator 0.58." src="docs/latency-light.svg" width="920">
+</picture>
+
+| | sim | box | emulator |
+|---|---|---|---|
+| RAM on the Mac, idle and during tests | **0.3–0.4 GB** | 3.4–3.7 GB | 7.1–7.5 GB |
+| CPU idle (% of one core) | **0.5 %** | 3.5 % | 13.9 % |
+| CPU for the 15-test suite | **7 core-s** | 21 core-s | 190 core-s |
+| Ready in, warm / cold | **0.6 s** | 5.7 / 15.3 s | 2.8 / 14.0 s |
+| Disk | 0.6 GB | 5.2 GB | 10 GB |
+
+### What each backend can do
+
+The probes are instrumentation tests for the items in droidsim's ["when not to use it"](https://gist.github.com/tajchert/ccc05e87d94c3ab19b3e986afd504d0a#4-when-not-to-use-it) list.
+Their sources are in [`bench/probes/`](bench/probes).
+
+| Probe | sim | box | emulator |
+|---|:-:|:-:|:-:|
+| Instrumentation runs | ✅ | ✅ | ✅ |
+| Compose `performClick()` (Espresso ≥ 3.6) | ✅ | ✅ | ✅ |
+| Deep link with `-p <package>` | ✅ | ✅ | ✅ |
+| Implicit deep link | ❌ | ✅ | ✅ |
+| WebView inside a test | ❌ | ✅ | ✅ |
+| UI Automator across apps | ❌ | ✅ | ✅ |
+| `android:process=":remote"` service | ❌ | ✅ | ✅ |
+| Mock location reaches the app | ❌ | ✅ | ✅ |
+| Activity stops when you go HOME | ❌ | ✅ | ✅ |
+| App sees the network drop | ❌ | ✅ | ✅ |
+| `pm revoke` takes effect | ❌ | ✅ | ✅ |
+| Runtime permission dialog | ❌ | ✅ | ✅ |
+| Tablet size via `wm size` / `wm density` | ❌ | ✅ | ✅ |
+| Google Play services | ❌ | ❌ | ✅ |
+| Camera | ❌ | ❌ | ✅ |
+| **Passed** | **3** | **13** | **15** |
+
+Reproduce with `bench/bench.sh sim|box|emu all`, then `python3 bench/charts.py` to redraw the charts.
+
+## Configuration
+
+| Env var | Default |
+|---|---|
+| `DROIDCRATE_IMAGE` | `redroid/redroid:15.0.0_64only-latest` |
+| `DROIDCRATE_ANNOTATION` | none (or pass `--annotation`) |
+| `DROIDCRATE_VM` | `droidcrate` |
+| `DROIDCRATE_BOOT_TIMEOUT` | `120` seconds |
+
+To change the VM's CPUs or memory, edit [`lima/droidcrate.yaml`](lima/droidcrate.yaml) before `droidcrate up`.
+
+## Google Play services
+
+The stock redroid images have no GMS. Build an image with MindTheGapps or LiteGapps for arm64 (for example with `ayasa520/redroid-script`, which goes up to Android 13), then:
+
+```bash
+DROIDCRATE_IMAGE=my-redroid:13-gapps droidcrate run app.apk --box
+```
+
+You also need to sign in with a Google account inside it. This part is the least tested.
+
+## Known limits
+
+- **Verified:** on an M-series Mac (macOS 27, Lima 2.3, scrcpy 5.1): `doctor`, `up`, `serial box|sim`, `run --box` with a window, `--headless --timeout`, `location` and `network`.
+- **Not run yet:** `droidcrate test` and `run --sim`.
+- **No camera and no GPU passthrough.** redroid has no camera, so camera apps crash. Rendering is software (`redroid_gpu_mode=guest`): fine for tests, too slow for games.
+- **Android 17 and Espresso:** tests need Espresso ≥ 3.6 (3.7.0 is current). 3.5.x calls `InputManager.getInstance()`, which API 37 removed, so Compose clicks fail on droidsim and on the emulator alike.
+- **UI Automator on redroid:** `launcherPackageName` reports `com.android.settings` (FallbackHome). Wait on `currentPackageName` instead.
+- **Location is foreground-only:** fixes only reach foreground apps. A location test has to put an activity on screen first.
+- **Native libraries:** apps that ship only x86_64 `.so` files won't run. arm64 libraries are fine.
+- **Windows:** `run` reuses an open window for the same instance. scrcpy's output goes to `~/.droidcrate/scrcpy-<instance>.log`.
+- **Boot problems:** if Android 15 doesn't boot on your VM's kernel, try `DROIDCRATE_IMAGE=redroid/redroid:14.0.0_64only-latest`.
+
+## Uninstall
+
+```bash
+droidcrate down && limactl delete droidcrate        # the VM and everything in it
+brew uninstall droidcrate                           # if installed with Homebrew
+rm -f "$(brew --prefix)/bin/droidcrate"             # if installed with install.sh
+rm -rf ~/.droidcrate
+```
+
+## Credits
+
+droidcrate is glue. The work is done by [droidsim / the Android CLI](https://developer.android.com/tools/agents/android-cli), [redroid](https://github.com/remote-android/redroid-doc), [Lima](https://lima-vm.io) and [scrcpy](https://github.com/Genymobile/scrcpy).

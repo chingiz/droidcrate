@@ -1,0 +1,4 @@
+.DS_Store
+*.apk
+bench/results/logs/
+bench/results/*.tmp

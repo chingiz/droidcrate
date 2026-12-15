@@ -1,0 +1,464 @@
+#!/usr/bin/env bash
+# droidcrate: one CLI, two Android backends, for running APKs locally on a Mac.
+#
+#   sim  -> droidsim (`android apksim`): ~1 s start, ~0.5 GB, fake system services
+#   box  -> redroid in a Lima VM: real system_server, real permissions, multi-process
+#
+# Exit codes for `run` match apksim:
+#   0 ok/exited, 1 app crashed, 2 could not start, 3 ANR, 124 still running at timeout (launch-check pass)
+set -euo pipefail
+
+VERSION="0.1.0"
+SCRIPT_DIR="$(src="${BASH_SOURCE[0]}"
+  while [[ -L "$src" ]]; do   # follow symlinks (brew / install.sh link the CLI into a bin dir)
+    dir="$(cd "$(dirname "$src")" && pwd)"; src="$(readlink "$src")"; [[ "$src" == /* ]] || src="$dir/$src"
+  done
+  cd "$(dirname "$src")" && pwd)"
+
+VM_NAME="${DROIDCRATE_VM:-droidcrate}"
+BOX_IMAGE="${DROIDCRATE_IMAGE:-redroid/redroid:15.0.0_64only-latest}"
+BOX_BASE_PORT="${DROIDCRATE_BASE_PORT:-5600}"       # forwarded range 5600-5619
+SIM_BASE_PORT="${DROIDCRATE_SIM_BASE_PORT:-5585}"
+ANNOTATION="${DROIDCRATE_ANNOTATION:-}"               # e.g. com.example.testing.NeedsFullAndroid
+STATE_DIR="${DROIDCRATE_STATE:-$HOME/.droidcrate}"
+BOOT_TIMEOUT="${DROIDCRATE_BOOT_TIMEOUT:-120}"
+
+mkdir -p "$STATE_DIR"
+
+# ---------- helpers ----------
+die()  { echo "droidcrate: $*" >&2; exit 2; }
+log()  { echo "droidcrate: $*" >&2; }
+need() { command -v "$1" >/dev/null 2>&1 || die "'$1' not found. $2"; }
+
+lima() { limactl shell "$VM_NAME" -- "$@"; }
+
+instance_index() {   # instance name -> 0..19 (stable)
+  local name="$1" sum=0 i
+  if [[ "$name" =~ ^[0-9]+$ ]]; then echo $(( name % 20 )); return; fi
+  for (( i=0; i<${#name}; i++ )); do sum=$(( sum + $(printf '%d' "'${name:$i:1}") )); done
+  echo $(( sum % 20 ))
+}
+box_port()   { echo $(( BOX_BASE_PORT + $(instance_index "$1") )); }
+sim_port()   { echo $(( SIM_BASE_PORT + 2 * $(instance_index "$1") )); }
+box_serial() { echo "127.0.0.1:$(box_port "$1")"; }
+sim_serial() { echo "127.0.0.1:$(sim_port "$1")"; }
+
+profile_display() {  # profile -> "width height dpi"
+  case "$1" in
+    phone)       echo "1080 2400 420" ;;
+    phone-small) echo "720 1280 320" ;;
+    tablet)      echo "1600 2560 320" ;;
+    foldable)    echo "1840 2208 420" ;;
+    tv)          echo "1920 1080 320" ;;
+    *) die "unknown profile '$1' (phone|phone-small|tablet|foldable|tv)" ;;
+  esac
+}
+
+apk_package() {
+  local apk="$1" aapt
+  aapt="$(find_aapt2 || true)"
+  if [[ -n "$aapt" ]]; then
+    "$aapt" dump packagename "$apk" 2>/dev/null && return
+  fi
+  if command -v apkanalyzer >/dev/null 2>&1; then
+    apkanalyzer manifest application-id "$apk" && return
+  fi
+  die "can't read package name from $apk (install Android SDK build-tools, or pass --package)"
+}
+
+find_aapt2() {
+  command -v aapt2 2>/dev/null && return
+  local sdk="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-$HOME/Library/Android/sdk}}"
+  ls -1d "$sdk"/build-tools/*/aapt2 2>/dev/null | sort -V | tail -1
+}
+
+# Does the APK depend on Google Play services? (decides `auto` routing)
+apk_uses_gms() {
+  local apk="$1" aapt
+  aapt="$(find_aapt2 || true)"
+  [[ -z "$aapt" ]] && return 1
+  "$aapt" dump xmltree --file AndroidManifest.xml "$apk" 2>/dev/null \
+    | grep -qE 'com\.google\.android\.(gms\.version|geo\.API_KEY)|com\.google\.firebase'
+}
+
+# ---------- box backend (redroid in Lima) ----------
+box_vm_up() {
+  need limactl "Install with: brew install lima"
+  if limactl list -q 2>/dev/null | grep -qx "$VM_NAME"; then
+    local status
+    status="$(limactl list --format '{{.Status}}' "$VM_NAME")"
+    [[ "$status" == "Running" ]] || { log "starting VM '$VM_NAME'"; limactl start "$VM_NAME" >&2; }
+  else
+    log "creating VM '$VM_NAME' (first time: downloads Ubuntu + Docker, a few minutes)"
+    limactl start --name "$VM_NAME" --tty=false "$SCRIPT_DIR/lima/droidcrate.yaml" >&2
+  fi
+}
+
+box_start() {   # box_start <instance> <profile> [fresh]
+  local inst="$1" profile="$2" fresh="${3:-}" port name w h dpi
+  box_vm_up
+  need adb "Install Android platform-tools: brew install --cask android-platform-tools"
+  port="$(box_port "$inst")"; name="droidcrate-$inst"
+  read -r w h dpi <<<"$(profile_display "$profile")"
+
+  if [[ -n "$fresh" ]]; then
+    lima sudo docker rm -f "$name" >/dev/null 2>&1 || true
+    lima sudo docker volume rm "$name-data" >/dev/null 2>&1 || true
+  fi
+
+  if ! lima sudo docker ps --format '{{.Names}}' | grep -qx "$name"; then
+    lima sudo docker rm -f "$name" >/dev/null 2>&1 || true
+    log "starting redroid '$inst' ($BOX_IMAGE, $profile) on port $port"
+    lima sudo docker run -d --name "$name" --privileged \
+      -p "127.0.0.1:$port:5555" \
+      -v "$name-data:/data" \
+      "$BOX_IMAGE" \
+      androidboot.redroid_gpu_mode=guest \
+      androidboot.use_memfd=1 \
+      "androidboot.redroid_width=$w" \
+      "androidboot.redroid_height=$h" \
+      "androidboot.redroid_dpi=$dpi" >/dev/null
+  fi
+
+  local serial; serial="$(box_serial "$inst")"
+  local t=0
+  until adb connect "$serial" 2>/dev/null | grep -q "connected"; do
+    sleep 1; t=$((t+1)); [[ $t -ge $BOOT_TIMEOUT ]] && die "adb could not connect to $serial (see: droidcrate logs $inst)"
+  done
+  until [[ "$(adb -s "$serial" shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" == "1" ]]; do
+    sleep 1; t=$((t+1)); [[ $t -ge $BOOT_TIMEOUT ]] && die "Android did not finish booting in ${BOOT_TIMEOUT}s"
+  done
+  echo "$serial"
+}
+
+box_launch() {   # box_launch <serial> <package>: start the launcher activity
+  local serial="$1" pkg="$2" comp out
+  # Resolve the launcher activity and `am start` it. Plain `monkey` aborts on redroid
+  # ("SYS_KEYS has no physical keys") because the device has no hardware keys.
+  comp="$(adb -s "$serial" shell cmd package resolve-activity --brief \
+            -a android.intent.action.MAIN -c android.intent.category.LAUNCHER "$pkg" 2>/dev/null \
+          | tr -d '\r' | tail -1)"
+  if [[ "$comp" == */* ]]; then
+    out="$(adb -s "$serial" shell am start -W -n "$comp" 2>&1)"
+    [[ "$out" != *Error* ]] && return 0
+    log "am start failed: $out"
+  fi
+  adb -s "$serial" shell monkey --pct-syskeys 0 -p "$pkg" -c android.intent.category.LAUNCHER 1 >/dev/null 2>&1
+}
+
+box_window() {   # box_window <serial> <instance> <title>: open a scrcpy window unless one is already open
+  local serial="$1" inst="$2" title="$3" logf="$STATE_DIR/scrcpy-$2.log" pid
+  if ! command -v scrcpy >/dev/null 2>&1; then
+    log "no window: install scrcpy for one (brew install scrcpy)"; return 0
+  fi
+  if pgrep -f "scrcpy -s $serial" >/dev/null 2>&1; then
+    log "window for '$inst' is already open"; return 0
+  fi
+  scrcpy -s "$serial" --window-title "$title" >"$logf" 2>&1 &
+  pid=$!
+  sleep 2
+  if ! kill -0 "$pid" 2>/dev/null; then
+    log "scrcpy exited right away (full log: $logf):"; tail -5 "$logf" >&2
+  fi
+  return 0
+}
+
+box_stop() {
+  local inst="$1"
+  adb disconnect "$(box_serial "$inst")" >/dev/null 2>&1 || true
+  lima sudo docker rm -f "droidcrate-$inst" >/dev/null 2>&1 || true
+}
+
+# ---------- sim backend (droidsim) ----------
+apksim() { ANDROID_CLI_APKSIM=1 android --no-metrics apksim -- "$@"; }
+
+sim_start_adbd() {   # sim_start_adbd <instance>  -> prints serial
+  local inst="$1" port serial pidfile
+  need android "Install it with: brew install --cask android-cli"
+  port="$(sim_port "$inst")"; serial="$(sim_serial "$inst")"; pidfile="$STATE_DIR/sim-$inst.pid"
+  if [[ -f "$pidfile" ]] && kill -0 "$(cat "$pidfile")" 2>/dev/null; then
+    echo "$serial"; return
+  fi
+  ADB_MDNS=0 ADB_MDNS_OPENSCREEN=0 nohup bash -c \
+    "ANDROID_CLI_APKSIM=1 exec android --no-metrics apksim -- adbd --port $port --headless --instance $inst" \
+    >"$STATE_DIR/sim-$inst.log" 2>&1 &
+  echo $! >"$pidfile"
+  adb connect "$serial" >/dev/null 2>&1 || true
+  local t=0
+  until [[ "$(adb -s "$serial" shell getprop ro.droidsim 2>/dev/null | tr -d '\r')" == "1" ]]; do
+    sleep 0.5; t=$((t+1)); adb connect "$serial" >/dev/null 2>&1 || true
+    [[ $t -ge 60 ]] && die "droidsim adbd did not come up (see $STATE_DIR/sim-$inst.log)"
+  done
+  echo "$serial"
+}
+
+kill_tree() {   # kill a process and all its descendants (pkill -f doesn't match apksim reliably)
+  local pid="$1" child
+  for child in $(pgrep -P "$pid" 2>/dev/null); do kill_tree "$child"; done
+  kill "$pid" 2>/dev/null || true
+}
+
+sim_stop() {
+  local inst="$1"; local pidfile="$STATE_DIR/sim-$inst.pid"
+  adb disconnect "$(sim_serial "$inst")" >/dev/null 2>&1 || true
+  if [[ -f "$pidfile" ]]; then kill_tree "$(cat "$pidfile")"; rm -f "$pidfile"; fi
+}
+
+# ---------- commands ----------
+cmd_run() {
+  local apk="" backend="auto" timeout="" headless="" inst="a1" profile="phone" fresh="" pkg="" needs=""
+  while [[ $# -gt 0 ]]; do
+    case "$1" in
+      --backend) backend="$2"; shift 2 ;;
+      --sim) backend="sim"; shift ;;
+      --box) backend="box"; shift ;;
+      --needs) needs="$2"; shift 2 ;;            # gms,permissions,deeplinks,multiprocess,network
+      --timeout) timeout="$2"; shift 2 ;;
+      --headless) headless=1; shift ;;
+      --instance) inst="$2"; shift 2 ;;
+      --profile) profile="$2"; shift 2 ;;
+      --fresh) fresh=1; shift ;;
+      --package) pkg="$2"; shift 2 ;;
+      -*) die "unknown flag $1" ;;
+      *) apk="$1"; shift ;;
+    esac
+  done
+  [[ -n "$apk" && -f "$apk" ]] || die "usage: droidcrate run app.apk [--sim|--box] [--needs gms,permissions] [--headless] [--timeout S]"
+
+  if [[ "$backend" == "auto" ]]; then
+    if [[ -n "$needs" ]]; then backend="box"; log "routing to box (--needs $needs)"
+    elif apk_uses_gms "$apk"; then backend="box"; log "routing to box (APK references Google Play services)"
+    else backend="sim"; fi
+  fi
+
+  if [[ "$backend" == "sim" ]]; then
+    local args=("$apk" --instance "$inst" --profile "$profile")
+    [[ -n "$headless" ]] && args+=(--headless)
+    [[ -n "$timeout" ]] && args+=(--timeout "$timeout")
+    [[ -n "$fresh" ]] && args+=(--fresh)
+    set +e; apksim "${args[@]}"; local rc=$?; set -e
+    return $rc
+  fi
+
+  # box
+  local serial; serial="$(box_start "$inst" "$profile" "$fresh")" || exit 2
+  [[ -z "$pkg" ]] && pkg="$(apk_package "$apk")"
+  if [[ ",$needs," == *",permissions,"* ]]; then
+    # Clean install with nothing granted, so the real permission dialogs appear.
+    adb -s "$serial" uninstall "$pkg" >/dev/null 2>&1 || true
+    adb -s "$serial" install "$apk" >/dev/null || { log "install failed"; return 2; }
+  else
+    # -g grants runtime permissions at install, matching droidsim's behavior.
+    adb -s "$serial" install -r -g "$apk" >/dev/null || { log "install failed"; return 2; }
+  fi
+  adb -s "$serial" logcat -c || true
+  box_launch "$serial" "$pkg" || { log "could not launch $pkg"; return 2; }
+
+  [[ -z "$headless" ]] && box_window "$serial" "$inst" "droidcrate $inst: $pkg"
+
+  local start=$SECONDS seen=""
+  while :; do
+    if adb -s "$serial" logcat -d -s ActivityManager:E 2>/dev/null | grep -q "ANR in $pkg"; then
+      log "ANR in $pkg"; return 3
+    fi
+    if adb -s "$serial" logcat -d -b crash 2>/dev/null | grep -q "Process: $pkg"; then
+      adb -s "$serial" logcat -d -b crash | tail -40 >&2; return 1
+    fi
+    if adb -s "$serial" shell pidof "$pkg" >/dev/null 2>&1; then seen=1
+    elif [[ -n "$seen" ]]; then return 0
+    elif (( SECONDS - start > 15 )); then log "$pkg never started"; return 2
+    fi
+    if [[ -n "$timeout" ]] && (( SECONDS - start >= timeout )); then return 124; fi
+    sleep 1
+  done
+}
+
+cmd_serial() {   # droidcrate serial sim|box [--instance N] [--profile P]
+  local backend="${1:-}"; shift || true
+  local inst="a1" profile="phone"
+  while [[ $# -gt 0 ]]; do
+    case "$1" in --instance) inst="$2"; shift 2 ;; --profile) profile="$2"; shift 2 ;; *) die "unknown flag $1" ;; esac
+  done
+  case "$backend" in
+    sim) sim_start_adbd "$inst" ;;
+    box) box_start "$inst" "$profile" ;;
+    *) die "usage: droidcrate serial sim|box [--instance N]" ;;
+  esac
+}
+
+cmd_test() {   # run connected tests: unannotated on sim, annotated on box
+  local gradle="./gradlew" task="connectedDebugAndroidTest" only=""
+  while [[ $# -gt 0 ]]; do
+    case "$1" in
+      --annotation) ANNOTATION="$2"; shift 2 ;;
+      --task) task="$2"; shift 2 ;;
+      --only) only="$2"; shift 2 ;;    # sim|box
+      *) die "unknown flag $1" ;;
+    esac
+  done
+  [[ -x "$gradle" ]] || die "run from your project root (no ./gradlew here)"
+  [[ -n "$ANNOTATION" ]] || die "set --annotation com.your.pkg.NeedsFullAndroid (or DROIDCRATE_ANNOTATION)"
+  local rc_sim=0 rc_box=0 serial
+
+  if [[ "$only" != "box" ]]; then
+    serial="$(sim_start_adbd t-sim)"
+    log "sim: tests WITHOUT @${ANNOTATION##*.} on $serial"
+    ANDROID_SERIAL="$serial" "$gradle" "$task" \
+      "-Pandroid.testInstrumentationRunnerArguments.notAnnotation=$ANNOTATION" || rc_sim=$?
+  fi
+  if [[ "$only" != "sim" ]]; then
+    serial="$(box_start t-box phone)"
+    log "box: tests WITH @${ANNOTATION##*.} on $serial"
+    ANDROID_SERIAL="$serial" "$gradle" "$task" \
+      "-Pandroid.testInstrumentationRunnerArguments.annotation=$ANNOTATION" || rc_box=$?
+  fi
+  log "results: sim=$([[ $rc_sim -eq 0 ]] && echo pass || echo FAIL) box=$([[ $rc_box -eq 0 ]] && echo pass || echo FAIL)"
+  [[ $rc_sim -eq 0 && $rc_box -eq 0 ]]
+}
+
+cmd_shell_like() {   # screenshot / input / logcat routed to whichever backend owns the instance
+  local sub="$1"; shift
+  local inst="a1" backend="box"
+  [[ "${1:-}" == "--instance" ]] && { inst="$2"; shift 2; }
+  [[ "${1:-}" == "--sim" ]] && { backend="sim"; shift; }
+  if [[ "$backend" == "sim" ]]; then apksim "$sub" "$@"; return; fi
+  local serial; serial="$(box_serial "$inst")"
+  adb connect "$serial" >/dev/null 2>&1 || true   # in case the adb server restarted and dropped it
+  case "$sub" in
+    screenshot) adb -s "$serial" exec-out screencap -p >"${1:-screenshot.png}"; echo "${1:-screenshot.png}" ;;
+    input)      adb -s "$serial" shell input "$@" ;;
+    logcat)     adb -s "$serial" logcat "$@" ;;
+    location)   # droidcrate location <lat> <lng>: feeds a mock "gps" provider (redroid has no real one)
+                [[ $# -eq 2 ]] || die "usage: droidcrate location <lat> <lng>"
+                # the shell may only add test providers once it holds the mock_location app-op
+                adb -s "$serial" shell appops set com.android.shell android:mock_location allow
+                adb -s "$serial" shell cmd location set-location-enabled true
+                adb -s "$serial" shell cmd location providers add-test-provider gps >/dev/null 2>&1 || true  # may exist
+                adb -s "$serial" shell cmd location providers set-test-provider-enabled gps true \
+                  && adb -s "$serial" shell cmd location providers set-test-provider-location gps --location "$1,$2" \
+                  || die "could not set the location (see the error above)" ;;
+  esac
+}
+
+cmd_network() {   # droidcrate network off|on [--instance N]: take the box offline and back
+  local want="${1:-}" state inst="a1"; shift || true
+  [[ "${1:-}" == "--instance" ]] && inst="$2"
+  case "$want" in off) state=down ;; on) state=up ;; *) die "usage: droidcrate network off|on [--instance N]" ;; esac
+  # Android sees redroid's network as Ethernet, so `svc wifi/data` can't touch it; flip eth0 from the VM.
+  # adb rides on the same link, so it drops while offline and is reconnected below.
+  lima sudo docker exec "droidcrate-$inst" ip link set eth0 "$state" || die "no running box '$inst'"
+  if [[ "$state" == up ]]; then
+    local serial t=0; serial="$(box_serial "$inst")"
+    adb disconnect "$serial" >/dev/null 2>&1 || true
+    until adb connect "$serial" 2>/dev/null | grep -q "connected"; do
+      sleep 1; t=$((t+1)); [[ $t -ge 30 ]] && die "adb did not reconnect to $serial"
+    done
+  fi
+  log "box '$inst' network $want"
+}
+
+cmd_logs() {   # redroid's init logs to the VM kernel log, not container stdout, so show both
+  local name="droidcrate-${1:-a1}"
+  lima sudo docker inspect -f '{{.Name}}: {{.State.Status}} (exit {{.State.ExitCode}}, started {{.State.StartedAt}})' "$name" \
+    || die "no container $name (see: droidcrate status)"
+  lima sudo docker logs --tail 50 "$name" 2>&1
+  echo "--- VM kernel log (last 40 lines):"
+  lima sudo dmesg | tail -40
+}
+
+cmd_stop() {
+  local inst="${1:-a1}"
+  sim_stop "$inst"; box_stop "$inst"
+}
+
+cmd_down() {
+  for f in "$STATE_DIR"/sim-*.pid; do [[ -f "$f" ]] && kill_tree "$(cat "$f")" && rm -f "$f"; done
+  if limactl list -q 2>/dev/null | grep -qx "$VM_NAME"; then limactl stop "$VM_NAME"; fi
+  log "stopped everything (VM disk kept; 'limactl delete $VM_NAME' to remove it)"
+}
+
+cmd_status() {
+  echo "droidcrate $VERSION"
+  echo "image: $BOX_IMAGE"
+  if command -v limactl >/dev/null 2>&1 && limactl list -q 2>/dev/null | grep -qx "$VM_NAME"; then
+    echo "vm: $(limactl list --format '{{.Status}}' "$VM_NAME")"
+    [[ "$(limactl list --format '{{.Status}}' "$VM_NAME")" == "Running" ]] && \
+      lima sudo docker ps --filter name=droidcrate- --format '  box {{.Names}}  {{.Status}}  {{.Ports}}'
+  else
+    echo "vm: not created (run: droidcrate up)"
+  fi
+  for f in "$STATE_DIR"/sim-*.pid; do
+    [[ -f "$f" ]] || continue
+    local n; n="$(basename "$f" .pid)"; n="${n#sim-}"
+    kill -0 "$(cat "$f")" 2>/dev/null && echo "  sim $n  $(sim_serial "$n")"
+  done
+}
+
+cmd_doctor() {
+  local ok=1
+  check() { if eval "$2" >/dev/null 2>&1; then echo "  ok   $1"; else echo "  MISS $1  -> $3"; ok=0; fi; }
+  echo "droidcrate doctor"
+  check "Apple Silicon"       '[[ "$(uname -m)" == arm64 ]]'          "box backend needs an arm64 Mac"
+  check "limactl"             'command -v limactl'                     "brew install lima"
+  check "adb"                 'command -v adb'                         "brew install --cask android-platform-tools"
+  check "android CLI (sim)"   'command -v android'                     "brew install --cask android-cli"
+  check "aapt2 (auto-routing)" '[[ -n "$(find_aapt2)" ]]'               "optional: SDK build-tools (Android Studio > SDK Manager); without it, use --sim/--box"
+  check "scrcpy (box window)" 'command -v scrcpy'                      "brew install scrcpy"
+  if ! limactl list -q 2>/dev/null | grep -qx "$VM_NAME"; then
+    echo "  --   VM '$VM_NAME' not created yet (droidcrate up creates it)"
+  elif [[ "$(limactl list --format '{{.Status}}' "$VM_NAME" 2>/dev/null)" != Running ]]; then
+    echo "  --   VM '$VM_NAME' is stopped (droidcrate up starts it)"
+  else
+    check "VM binder module"  'lima lsmod | grep -q binder_linux'      "limactl shell $VM_NAME -- sudo modprobe binder_linux devices=binder,hwbinder,vndbinder"
+  fi
+  [[ $ok -eq 1 ]]
+}
+
+usage() {
+  cat <<EOF
+droidcrate $VERSION: run Android apps locally without the emulator
+
+  droidcrate up                       create/start the Linux VM for the box backend
+  droidcrate run app.apk [opts]       run an APK (auto-picks backend)
+      --sim | --box                 force a backend
+      --needs gms,permissions,...   route to box (real Android) for these features
+      --headless --timeout S --instance N --profile phone|tablet|... --fresh
+  droidcrate serial sim|box           start a device, print its adb serial
+  droidcrate test --annotation FQCN   tests without FQCN on sim, tests with FQCN on box
+  droidcrate screenshot|input|logcat|location [--instance N] [--sim] ...
+  droidcrate network off|on [--instance N]  take a box instance offline / back online
+  droidcrate window [--instance N]    open a controllable window on a box instance (scrcpy)
+  droidcrate logs [instance]          container state + VM kernel log (where redroid's init logs)
+  droidcrate stop [instance]          stop one instance
+  droidcrate down                     stop all instances and the VM
+  droidcrate status | doctor | version
+
+Exit codes for run: 0 ok, 1 crash, 2 couldn't start, 3 ANR, 124 still running at timeout
+EOF
+}
+
+main() {
+  local cmd="${1:-help}"; shift || true
+  case "$cmd" in
+    up)        box_vm_up; log "VM ready" ;;
+    run)       cmd_run "$@" ;;
+    serial)    cmd_serial "$@" ;;
+    test)      cmd_test "$@" ;;
+    screenshot|input|logcat|location) cmd_shell_like "$cmd" "$@" ;;
+    network)   cmd_network "$@" ;;
+    window)    # open a controllable window on a running box instance
+               need scrcpy "Install with: brew install scrcpy"
+               inst="a1"; [[ "${1:-}" == "--instance" ]] && inst="$2"
+               scrcpy -s "$(box_serial "$inst")" --window-title "droidcrate $inst" ;;
+    logs)      cmd_logs "$@" ;;
+    stop)      cmd_stop "$@" ;;
+    down)      cmd_down ;;
+    status)    cmd_status ;;
+    doctor)    cmd_doctor ;;
+    version|--version|-v) echo "$VERSION" ;;
+    help|-h|--help) usage ;;
+    *) usage; exit 2 ;;
+  esac
+}
+
+main "$@"

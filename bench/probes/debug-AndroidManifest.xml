@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Debug-only probe components used by LimitsProbeTest (see droidcrate bench/bench.sh limits).
+     They make each droidsim limitation observable through `am instrument`. -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
+    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+
+    <application>
+        <!-- Records activity lifecycle and network events to files/probe-events.log. -->
+        <provider
+            android:name=".probe.ProbeInitProvider"
+            android:authorities="${applicationId}.probe"
+            android:exported="false" />
+
+        <activity
+            android:name=".probe.ProbeDeepLinkActivity"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="droidcrateprobe" android:host="open" />
+            </intent-filter>
+        </activity>
+
+        <activity
+            android:name=".probe.ProbePermissionActivity"
+            android:exported="false" />
+
+        <service
+            android:name=".probe.ProbeRemoteService"
+            android:exported="false"
+            android:process=":remote" />
+    </application>
+</manifest>
