@@ -94,7 +94,8 @@ main() {
 
   echo
   echo "${G}${B}droidcrate $(droidcrate version) is installed.${N}"
-  [[ $up -eq 1 ]] || echo "  droidcrate up            # once: create the VM for the box backend (a few minutes)"
+  limactl list -q 2>/dev/null | grep -qx "${DROIDCRATE_VM:-droidcrate}" \
+    || echo "  droidcrate up            # once: create the VM for the box backend (a few minutes)"
   echo "  droidcrate run app.apk   # run an APK (droidsim, or the box when it needs real Android)"
   echo "  droidcrate help          # everything else"
 }

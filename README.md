@@ -58,7 +58,7 @@ Add `-s -- --up` after `bash` to also create the VM (a few minutes, about 1.5 GB
 
 ```bash
 brew tap chingiz/droidcrate https://github.com/chingiz/droidcrate
-brew install droidcrate
+brew install chingiz/droidcrate/droidcrate   # the full name also marks it trusted (Homebrew 7)
 brew install --cask android-platform-tools android-cli
 ```
 
