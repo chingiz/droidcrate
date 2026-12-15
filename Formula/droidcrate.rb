@@ -3,7 +3,7 @@ class Droidcrate < Formula
   homepage "https://github.com/chingiz/droidcrate"
   url "https://github.com/chingiz/droidcrate.git",
       tag:      "v0.1.0",
-      revision: "REVISION"
+      revision: "5969051fa6d129674c0c56ab482d4def84aa5e25"
   head "https://github.com/chingiz/droidcrate.git", branch: "main"
 
   depends_on arch: :arm64
