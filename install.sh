@@ -6,7 +6,8 @@
 #
 # What it does (re-run it any time to update):
 #   1. installs the dependencies with Homebrew, skipping any you already have:
-#      lima, scrcpy (formulae), android-platform-tools (adb), android-cli (droidsim) (casks)
+#      lima, scrcpy (formulae), android-platform-tools (adb), android-cli (droidsim),
+#      android-ndk (casks)
 #   2. puts droidcrate in ~/.droidcrate/src and links it into Homebrew's bin directory
 #   3. runs `droidcrate doctor`; with --up it also creates the VM (a few minutes, ~1.5 GB download)
 #
@@ -57,6 +58,14 @@ main() {
     if command -v "${c#*:}" >/dev/null 2>&1; then ok "${c%%:*} (${c#*:} already on PATH)"
     else brew install --cask "${c%%:*}" </dev/null && ok "${c%%:*}"; fi
   done
+  if [[ -n "${ANDROID_NDK_HOME:-}" && -x "${ANDROID_NDK_HOME}/ndk-build" ]] \
+     || [[ -x /opt/homebrew/share/android-ndk/ndk-build ]] \
+     || [[ -x /usr/local/share/android-ndk/ndk-build ]] \
+     || command -v ndk-build >/dev/null 2>&1; then
+    ok "android-ndk (already installed)"
+  else
+    brew install --cask android-ndk </dev/null && ok "android-ndk"
+  fi
 
   step "Installing droidcrate"
   if brew list --formula droidcrate >/dev/null 2>&1; then

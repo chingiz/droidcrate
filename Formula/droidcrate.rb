@@ -19,7 +19,7 @@ class Droidcrate < Formula
   def caveats
     <<~EOS
       droidcrate also needs adb and the Android CLI (droidsim), which ship as casks:
-        brew install --cask android-platform-tools android-cli
+        brew install --cask android-platform-tools android-cli android-ndk
 
       Then check the setup and create the VM for the box backend (a few minutes, once):
         droidcrate doctor

@@ -46,7 +46,7 @@ The box has a real `system_server` and passes 13 of the 15 probes, using half th
 
 You need an Apple Silicon Mac with [Homebrew](https://brew.sh).
 
-**One-line installer.** It installs everything droidcrate needs (lima, scrcpy, adb, the Android CLI), skips what you already have, then runs `droidcrate doctor`:
+**One-line installer.** It installs everything droidcrate needs (lima, scrcpy, adb, the Android CLI, the Android NDK), skips what you already have, then runs `droidcrate doctor`:
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/chingiz/droidcrate/main/install.sh | bash
@@ -59,7 +59,7 @@ Add `-s -- --up` after `bash` to also create the VM (a few minutes, about 1.5 GB
 ```bash
 brew tap chingiz/droidcrate https://github.com/chingiz/droidcrate
 brew install chingiz/droidcrate/droidcrate   # the full name also marks it trusted (Homebrew 7)
-brew install --cask android-platform-tools android-cli
+brew install --cask android-platform-tools android-cli android-ndk
 ```
 
 **From a clone:**
@@ -67,7 +67,7 @@ brew install --cask android-platform-tools android-cli
 ```bash
 git clone https://github.com/chingiz/droidcrate && cd droidcrate
 ln -s "$PWD/droidcrate" "$(brew --prefix)/bin/droidcrate"
-brew install lima scrcpy && brew install --cask android-platform-tools android-cli
+brew install lima scrcpy && brew install --cask android-platform-tools android-cli android-ndk
 ```
 
 Then, once:

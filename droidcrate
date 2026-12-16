@@ -73,6 +73,28 @@ find_aapt2() {
   ls -1d "$sdk"/build-tools/*/aapt2 2>/dev/null | sort -V | tail -1
 }
 
+# Root of an NDK (the box camera HAL is built with it). Prints nothing when missing.
+find_ndk() {
+  if [[ -n "${ANDROID_NDK_HOME:-}" && -x "${ANDROID_NDK_HOME}/ndk-build" ]]; then
+    printf '%s\n' "$ANDROID_NDK_HOME"
+    return
+  fi
+  if [[ -n "${ANDROID_NDK_ROOT:-}" && -x "${ANDROID_NDK_ROOT}/ndk-build" ]]; then
+    printf '%s\n' "$ANDROID_NDK_ROOT"
+    return
+  fi
+  local share hit sdk
+  for share in /opt/homebrew/share/android-ndk /usr/local/share/android-ndk; do
+    if [[ -x "$share/ndk-build" ]]; then
+      printf '%s\n' "$share"
+      return
+    fi
+  done
+  sdk="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-$HOME/Library/Android/sdk}}"
+  hit="$(ls -1d "$sdk"/ndk/*/ndk-build 2>/dev/null | sort -V | tail -1)"
+  [[ -n "$hit" ]] && printf '%s\n' "${hit%/ndk-build}"
+}
+
 # Does the APK depend on Google Play services? (decides `auto` routing)
 apk_uses_gms() {
   local apk="$1" aapt
@@ -499,6 +521,7 @@ cmd_doctor() {
   check "adb"                 'command -v adb'                         "brew install --cask android-platform-tools"
   check "android CLI (sim)"   'command -v android'                     "brew install --cask android-cli"
   check "aapt2 (auto-routing)" '[[ -n "$(find_aapt2)" ]]'               "optional: SDK build-tools (Android Studio > SDK Manager); without it, use --sim/--box"
+  check "NDK (camera HAL)"    '[[ -n "$(find_ndk)" ]]'                  "brew install --cask android-ndk"
   check "scrcpy (box window)" 'command -v scrcpy'                      "brew install scrcpy"
   if ! limactl list -q 2>/dev/null | grep -qx "$VM_NAME"; then
     echo "  --   VM '$VM_NAME' not created yet (droidcrate up creates it)"

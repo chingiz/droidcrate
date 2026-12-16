@@ -1,0 +1,4 @@
+service droidcrate-camera /system/bin/droidcrate-camera
+    class hal
+    user cameraserver
+    group cameraserver
