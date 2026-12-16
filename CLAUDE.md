@@ -23,7 +23,7 @@ One bash CLI (`./droidcrate`) with two backends:
 - Keep it shellcheck-clean: `shellcheck -S warning droidcrate`
 
 ## Status
-Renamed from droidbox to droidcrate on 2026-12-16 (a different GitHub project is called droidbox). Repo: github.com/chingiz/droidcrate (private). To cut a release: bump VERSION in `droidcrate`, tag vX.Y.Z, then set the tag and revision in `Formula/droidcrate.rb`.
+Renamed from droidbox to droidcrate on 2026-12-16 (a different GitHub project is called droidbox). Repo: github.com/chingiz/droidcrate (public since 2026-12-16; no LICENSE file yet). To cut a release: bump VERSION in `droidcrate`, tag vX.Y.Z, then set the tag and revision in `Formula/droidcrate.rb`.
 Box backend verified on the real Mac (2026-12-15): `doctor`, `up`, `serial box` (redroid 15 boots on Ubuntu kernel 6.8.0-generic), `run app-debug.apk --box` opens a scrcpy window, `--headless --timeout` gives 124.
 Learned on first run:
 - Ubuntu's kernel has binderfs, so the VM has no /dev/binder* nodes; redroid mounts binderfs itself. That's fine.

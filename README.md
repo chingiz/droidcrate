@@ -62,11 +62,6 @@ brew install chingiz/droidcrate/droidcrate   # the full name also marks it trust
 brew install --cask android-platform-tools android-cli
 ```
 
-> [!NOTE]
-> **While this repository is private**, both need your GitHub login (`gh auth login`):
-> - **Installer:** `gh api repos/chingiz/droidcrate/contents/install.sh -H "Accept: application/vnd.github.raw" | bash`
-> - **Homebrew:** run `gh auth setup-git` once, so Homebrew's `git` can fetch the repo.
-
 **From a clone:**
 
 ```bash
