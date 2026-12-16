@@ -8,7 +8,7 @@
 #   0 ok/exited, 1 app crashed, 2 could not start, 3 ANR, 124 still running at timeout (launch-check pass)
 set -euo pipefail
 
-VERSION="0.1.4"
+VERSION="0.1.5"
 SCRIPT_DIR="$(src="${BASH_SOURCE[0]}"
   while [[ -L "$src" ]]; do   # follow symlinks (brew / install.sh link the CLI into a bin dir)
     dir="$(cd "$(dirname "$src")" && pwd)"; src="$(readlink "$src")"; [[ "$src" == /* ]] || src="$dir/$src"
@@ -142,7 +142,8 @@ box_image() {   # the image a box runs: BOX_IMAGE plus droidcrate's camera HAL, 
   local tag
   tag="droidcrate/redroid-camera:$( { echo "$BOX_IMAGE"; for f in "${CAMERA_FILES[@]}"; do cat "$dir/$f"; done; } | shasum -a 256 | cut -c1-12)"
   if ! lima sudo docker image inspect "$tag" >/dev/null 2>&1; then
-    log "adding the camera HAL to $BOX_IMAGE (once; pulls the base image if it isn't there yet)"
+    pull_box_image
+    log "adding the camera HAL to $BOX_IMAGE (once, a few seconds)"
     # The VM mounts nothing from the Mac, so the build context goes as a tar on stdin. It must be
     # plain ustar: docker sniffs only the first 512 bytes, and macOS tar's pax headers (for xattrs)
     # make it treat the whole stream as a Dockerfile.
@@ -155,6 +156,14 @@ box_image() {   # the image a box runs: BOX_IMAGE plus droidcrate's camera HAL, 
     prune_camera_images "$tag"
   fi
   echo "$tag"
+}
+
+pull_box_image() {   # download BOX_IMAGE with progress if the VM doesn't have it (docker build would do it silently)
+  lima sudo docker image inspect "$BOX_IMAGE" >/dev/null 2>&1 && return 0
+  local size=""; [[ -n "${DROIDCRATE_IMAGE:-}" ]] || size=", about 700 MB"
+  log "downloading $BOX_IMAGE into the VM (once$size)"
+  lima sudo docker pull "$BOX_IMAGE" >&2 \
+    || die "could not download $BOX_IMAGE; 'droidcrate netcheck' checks the VM's internet (a VPN or proxy can block Docker Hub)"
 }
 
 prune_camera_images() {   # prune_camera_images <tag to keep>: drop older camera tags no container uses
@@ -469,6 +478,10 @@ cmd_netcheck() {   # droidcrate netcheck [--instance N]: find the hop where the 
   lima getent hosts "$probe" >/dev/null 2>&1 && pass "DNS lookup of $probe" || fail "the VM can't resolve $probe"
   code="$(lima curl -sS -m 8 -o /dev/null -w '%{http_code}' "$url" 2>/dev/null || true)"
   [[ "$code" == 204 ]] && pass "HTTPS to $probe" || fail "HTTPS to $probe from the VM (got ${code:-no answer})"
+  # the box image comes from Docker Hub; its registry answers 401 to anonymous requests
+  code="$(lima curl -sS -m 8 -o /dev/null -w '%{http_code}' https://registry-1.docker.io/v2/ 2>/dev/null || true)"
+  [[ "$code" == 401 || "$code" == 200 ]] && pass "Docker Hub (where the box image comes from)" \
+    || fail "the VM can't reach Docker Hub (got ${code:-no answer}); a VPN or proxy may block it, so download the box image once off the VPN"
 
   echo "Android (box '$inst')"
   local serial; serial="$(box_serial "$inst")"
