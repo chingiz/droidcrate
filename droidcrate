@@ -8,7 +8,7 @@
 #   0 ok/exited, 1 app crashed, 2 could not start, 3 ANR, 124 still running at timeout (launch-check pass)
 set -euo pipefail
 
-VERSION="0.1.3"
+VERSION="0.1.4"
 SCRIPT_DIR="$(src="${BASH_SOURCE[0]}"
   while [[ -L "$src" ]]; do   # follow symlinks (brew / install.sh link the CLI into a bin dir)
     dir="$(cd "$(dirname "$src")" && pwd)"; src="$(readlink "$src")"; [[ "$src" == /* ]] || src="$dir/$src"
@@ -122,11 +122,17 @@ box_net_args() {   # Android's DNS and proxy as redroid boot args, one per line
   return 0
 }
 
-CAMERA_FILES=(Dockerfile droidcrate_camera.rc droidcrate_camera.xml droidcrate-camera)
+CAMERA_FILES=(Dockerfile droidcrate_camera.rc droidcrate_camera.xml droidcrate_camera_features.xml droidcrate-camera droidcrate-gralloc.so)
+
+camera_files_present() {
+  local f
+  for f in "${CAMERA_FILES[@]}"; do [[ -f "$SCRIPT_DIR/camera/hal/$f" ]] || return 1; done
+}
 
 box_image() {   # the image a box runs: BOX_IMAGE plus droidcrate's camera HAL, built in the VM on first use
-  # redroid ships no camera HAL. camera/hal holds a prebuilt one (one back camera, test pattern);
-  # it goes on top of BOX_IMAGE as a small layer. The tag hashes the inputs, so a new HAL or base
+  # redroid ships no camera HAL. camera/hal holds a prebuilt one (back and front cameras, test
+  # pattern) and a gralloc wrapper that lets redroid allocate YUV and JPEG buffers; they go on top
+  # of BOX_IMAGE as a small layer. The tag hashes the inputs, so a new HAL or base
   # gives a new tag and box_start restarts boxes still on the old one.
   local dir="$SCRIPT_DIR/camera/hal" f
   if [[ "$CAMERA" == 0 ]]; then echo "$BOX_IMAGE"; return; fi
@@ -146,13 +152,16 @@ box_image() {   # the image a box runs: BOX_IMAGE plus droidcrate's camera HAL, 
       printf '%s\n' "$out" >&2
       die "could not build the camera image (DROIDCRATE_CAMERA=0 skips the camera)"
     fi
-    # older camera tags are a few hundred KB each; drop the ones no container uses
-    local old
-    old="$(lima sudo docker images droidcrate/redroid-camera --format '{{.Repository}}:{{.Tag}}' 2>/dev/null | grep -vx "$tag" || true)"
-    # shellcheck disable=SC2086  # one tag per word
-    [[ -z "$old" ]] || lima sudo docker rmi $old >/dev/null 2>&1 || true
+    prune_camera_images "$tag"
   fi
   echo "$tag"
+}
+
+prune_camera_images() {   # prune_camera_images <tag to keep>: drop older camera tags no container uses
+  local old   # each is a small layer on the shared base; docker refuses to remove ones in use
+  old="$(lima sudo docker images droidcrate/redroid-camera --format '{{.Repository}}:{{.Tag}}' 2>/dev/null | grep -vx "$1" || true)"
+  # shellcheck disable=SC2086  # one tag per word
+  [[ -z "$old" ]] || lima sudo docker rmi $old >/dev/null 2>&1 || true
 }
 
 box_start() {   # box_start <instance> <profile> [fresh]
@@ -192,6 +201,8 @@ box_start() {   # box_start <instance> <profile> [fresh]
       "androidboot.redroid_height=$h" \
       "androidboot.redroid_dpi=$dpi" \
       "${net[@]}" >/dev/null
+    # the box just left an older camera image, which box_image could not remove while it was in use
+    [[ "$image" != droidcrate/redroid-camera:* ]] || prune_camera_images "$image"
   fi
 
   local serial; serial="$(box_serial "$inst")"
@@ -536,7 +547,7 @@ cmd_doctor() {
   check "android CLI (sim)"   'command -v android'                     "brew install --cask android-cli"
   check "aapt2 (auto-routing)" '[[ -n "$(find_aapt2)" ]]'               "optional: SDK build-tools (Android Studio > SDK Manager); without it, use --sim/--box"
   if [[ "$CAMERA" == 0 ]]; then echo "  --   box camera off (DROIDCRATE_CAMERA=0)"
-  else check "box camera HAL" '[[ -f "$SCRIPT_DIR/camera/hal/droidcrate-camera" ]]' "reinstall droidcrate (camera/hal/droidcrate-camera is missing)"; fi
+  else check "box camera HAL" 'camera_files_present' "reinstall droidcrate (files in camera/hal are missing)"; fi
   check "scrcpy (box window)" 'command -v scrcpy'                      "brew install scrcpy"
   if ! limactl list -q 2>/dev/null | grep -qx "$VM_NAME"; then
     echo "  --   VM '$VM_NAME' not created yet (droidcrate up creates it)"

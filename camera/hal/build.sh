@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# Build the box camera HAL for arm64 Android 15. Needs the NDK and a checkout of
-# the Android 15 camera AIDL (see DROIDCRATE_AIDL_SRC).
+# Build the box camera HAL and droidcrate's gralloc wrapper for arm64 Android 15.
+# Needs the NDK and a checkout of the Android 15 camera AIDL (see DROIDCRATE_AIDL_SRC).
+# Both outputs are stripped and committed, so users never need the NDK.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")" && pwd)"
@@ -74,3 +75,11 @@ PY
 "$PREBUILT/bin/llvm-strip" --strip-all "$ROOT/droidcrate-camera"   # ~2.4 MB -> ~0.5 MB; this copy ships in git
 chmod +x "$ROOT/droidcrate-camera"
 echo "built $ROOT/droidcrate-camera"
+
+# gralloc wrapper: plain C with no C++ runtime, so it loads in every process's sphal namespace
+"$PREBUILT/bin/aarch64-linux-android35-clang" -std=c11 -shared -fPIC -O2 -Wall -Wextra -Wno-unused-parameter \
+  -fvisibility=hidden -Wl,-soname,gralloc.droidcrate.so -Wl,-z,max-page-size=16384 \
+  -o "$ROOT/droidcrate-gralloc.so" "$ROOT/dc_gralloc.c" -llog
+"$PREBUILT/bin/llvm-strip" --strip-all "$ROOT/droidcrate-gralloc.so"
+chmod 644 "$ROOT/droidcrate-gralloc.so"
+echo "built $ROOT/droidcrate-gralloc.so"

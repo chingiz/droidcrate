@@ -9,7 +9,7 @@
   <img alt="macOS on Apple Silicon" src="https://img.shields.io/badge/macOS-Apple%20Silicon-111?logo=apple&logoColor=white">
   <img alt="Android 15 and 17" src="https://img.shields.io/badge/Android-15%20%C2%B7%2017-3ddc84?logo=android&logoColor=white">
   <img alt="Written in bash" src="https://img.shields.io/badge/written%20in-bash-4eaa25?logo=gnubash&logoColor=white">
-  <img alt="Version 0.1.3" src="https://img.shields.io/badge/version-0.1.3-257de0">
+  <img alt="Version 0.1.4" src="https://img.shields.io/badge/version-0.1.4-257de0">
 </p>
 
 <p align="center">
@@ -40,7 +40,7 @@ The box has a real `system_server` and passes 14 of the 15 probes, using half th
 | WebView, `android:process`, tablet sizes | – | ✅ |
 | Mock location, network on/off | – | ✅ `droidcrate location`, `droidcrate network` |
 | Google Play services | – | with a GApps image ([see below](#google-play-services)) |
-| Camera | – | ✅ a test-pattern back camera ([see below](#camera)) |
+| Camera | – | ✅ test-pattern back and front cameras; CameraX preview, analysis and photos work ([see below](#camera)) |
 
 ## Install
 
@@ -163,7 +163,7 @@ Their sources are in [`bench/probes/`](bench/probes).
 | Runtime permission dialog | ❌ | ✅ | ✅ |
 | Tablet size via `wm size` / `wm density` | ❌ | ✅ | ✅ |
 | Google Play services | ❌ | ❌ | ✅ |
-| Camera (box: test pattern, preview only) | ❌ | ✅ | ✅ |
+| Camera (box: test pattern) | ❌ | ✅ | ✅ |
 | **Passed** | **3** | **14** | **15** |
 
 Reproduce with `bench/bench.sh sim|box|emu all`, then `python3 bench/charts.py` to redraw the charts.
@@ -197,12 +197,13 @@ When these settings change, the box restarts with them on its next start; its da
 
 ## Camera
 
-redroid ships no camera, so droidcrate adds one: a small camera HAL ([`camera/hal/`](camera/hal)) that gives the box one back camera showing a test pattern (an oval and a moving bar). The first `droidcrate up` or box start builds it into the box image inside the VM, in a few seconds. Nothing gets compiled on your Mac.
+redroid ships no camera, so droidcrate adds two: a small camera HAL ([`camera/hal/`](camera/hal)) gives the box a back and a front camera that show a test pattern (a face-sized oval and a moving bar). The first `droidcrate up` or box start builds it into the box image inside the VM, in a few seconds. Nothing gets compiled on your Mac.
 
-That's enough for flows that only need the camera to open and show a preview, such as the camera screen of an identity check (KYC). What it doesn't do yet:
+Apps get the streams a phone camera offers: preview, YUV frames and JPEG photos, up to three streams plus a photo at once. CameraX `Preview`, `ImageAnalysis` and `ImageCapture` bind together, so the camera screen of an identity check (KYC) opens, receives frames and takes its photo. redroid's graphics allocator can't make YUV or JPEG buffers, so a small wrapper ([`dc_gralloc.c`](camera/hal/dc_gralloc.c)) sits in front of it and makes them.
 
-- It shows a test pattern, not your Mac's webcam, and there is no front camera.
-- It offers the preview format and RGBA only, not YUV or JPEG: redroid's graphics allocator can't make YUV buffers. Apps that analyze frames or take a photo through CameraX (`ImageAnalysis`, `ImageCapture`), as many KYC SDKs do, can't set up those streams.
+What it doesn't do:
+
+- It shows a test pattern, not your Mac's webcam. A step that needs a real face or document (face detection, liveness, card scanning) won't pass.
 - Bank apps often refuse rooted or debuggable devices and check Play Integrity. The box passes neither, camera or not.
 
 `DROIDCRATE_CAMERA=0` turns it off. To rebuild the HAL (only if you change it), run `camera/hal/build.sh`; it needs the Android NDK and the Android 15 camera AIDL sources.
@@ -224,7 +225,8 @@ You also need to sign in with a Google account inside it. This part is the least
 - **Verified:** on an M-series Mac (macOS 27, Lima 2.3, scrcpy 5.1): `doctor`, `up`, `serial box|sim`, `run --box` with a window, `--headless --timeout`, `location` and `network`.
 - **Not run yet:** `droidcrate test` and `run --sim`.
 - **No GPU passthrough.** Rendering is software (`redroid_gpu_mode=guest`): fine for tests, too slow for games.
-- **The camera is a test pattern with preview only** (no YUV, no JPEG, no front camera). See [Camera](#camera).
+- **Video playback in apps shows black** on the box (stock redroid too): the software decoder can't map its output buffers. Recording the screen works.
+- **The camera is a test pattern**, not your webcam: preview, YUV frames and JPEG photos work, but a step that needs a real face or document won't pass. See [Camera](#camera).
 - **Android 17 and Espresso:** tests need Espresso ≥ 3.6 (3.7.0 is current). 3.5.x calls `InputManager.getInstance()`, which API 37 removed, so Compose clicks fail on droidsim and on the emulator alike.
 - **UI Automator on redroid:** `launcherPackageName` reports `com.android.settings` (FallbackHome). Wait on `currentPackageName` instead.
 - **Location is foreground-only:** fixes only reach foreground apps. A location test has to put an activity on screen first.
