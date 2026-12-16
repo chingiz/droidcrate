@@ -12,14 +12,14 @@ class Droidcrate < Formula
   depends_on "scrcpy"
 
   def install
-    libexec.install "droidcrate", "lima", "testing"
+    libexec.install "droidcrate", "lima", "testing", "camera"
     bin.install_symlink libexec/"droidcrate"
   end
 
   def caveats
     <<~EOS
       droidcrate also needs adb and the Android CLI (droidsim), which ship as casks:
-        brew install --cask android-platform-tools android-cli android-ndk
+        brew install --cask android-platform-tools android-cli
 
       Then check the setup and create the VM for the box backend (a few minutes, once):
         droidcrate doctor

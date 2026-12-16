@@ -71,5 +71,6 @@ PY
   -o "$ROOT/droidcrate-camera" \
   "$ROOT/droidcrate_camera.cpp" $(mapfile_srcs) \
   -lbinder_ndk -llog -landroid -ldl
+"$PREBUILT/bin/llvm-strip" --strip-all "$ROOT/droidcrate-camera"   # ~2.4 MB -> ~0.5 MB; this copy ships in git
 chmod +x "$ROOT/droidcrate-camera"
 echo "built $ROOT/droidcrate-camera"

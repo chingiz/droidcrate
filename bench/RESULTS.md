@@ -18,10 +18,10 @@ The host is an Apple M5 (10 cores) with 16 GB RAM, running macOS 27.2. Each back
 | RAM, peak during the test suite | **0.40 GB** | 3.4 GB | 7.5 GB |
 | CPU, idle (% of one core) | **0.5 %** | 3.5 % | 13.9 % |
 | CPU spent on the 15-probe suite | **7 core-s** | 21 core-s | 190 core-s |
-| Limitation probes passed | 3 / 15 | 13 / 15 | **15 / 15** |
+| Limitation probes passed | 3 / 15 | 14 / 15 | **15 / 15** |
 
 - **sim** is by far the lightest: about 10x less RAM than box, about 20x less than the emulator. It is good for UI and logic tests that stay inside one app.
-- **box** passes everything droidsim can't, except GMS and camera. It uses about half the emulator's RAM, roughly 1/9 of its CPU under load, and has the fastest install, start and instrumentation times.
+- **box** passes everything droidsim can't, except GMS. Its camera is droidcrate's own HAL: a test pattern, preview and RGBA only (box re-run 2026-12-16). It uses about half the emulator's RAM, roughly 1/9 of its CPU under load, and has the fastest install, start and instrumentation times.
 - **emu** is the only backend that passes everything, because it ships Google Play services and a virtual camera. It is also by far the heaviest. On a 16 GB Mac it uses almost half of RAM.
 
 ## Boot
@@ -83,7 +83,7 @@ These are the gist's "when not to use it" items, as instrumentation tests in Tes
 | webview_in_test | WebView evaluates JS inside a test | ❌ no WebView provider | ✅ | ✅ |
 | uiautomator_cross_pkg | UI Automator sees another app (launcher) after HOME | ❌ no other windows | ✅ | ✅ |
 | multiprocess | `android:process=":remote"` service runs in its own pid | ❌ runs in the test's pid | ✅ | ✅ |
-| camera | `CameraManager` has a camera | ❌ | ❌ | ✅ |
+| camera | `CameraManager` has a camera | ❌ | ✅ droidcrate's camera HAL (test pattern) | ✅ |
 | mock_location | fix injected from outside reaches the app | ❌ never arrives | ✅ (`droidcrate location`) | ✅ (`adb emu geo fix`) |
 | lifecycle_stop | activity reaches STOPPED when the user goes HOME | ❌ no HOME activity | ✅ | ✅ |
 | deep_link | implicit VIEW intent resolves to the app | ❌ needs `-p` | ✅ | ✅ |
@@ -92,7 +92,7 @@ These are the gist's "when not to use it" items, as instrumentation tests in Tes
 | permission_revoke | `pm revoke` takes effect | ❌ still granted | ✅ | ✅ |
 | permission_dialog | runtime permission dialog appears | ❌ none shown | ✅ | ✅ |
 | tablet_size | `wm size` + `wm density` give sw ≥ 600dp | ❌ stays 411dp | ✅ | ✅ |
-| **passed** | | **3** | **13** | **15** |
+| **passed** | | **3** | **14** | **15** |
 
 ### What the probes taught us
 

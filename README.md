@@ -9,13 +9,13 @@
   <img alt="macOS on Apple Silicon" src="https://img.shields.io/badge/macOS-Apple%20Silicon-111?logo=apple&logoColor=white">
   <img alt="Android 15 and 17" src="https://img.shields.io/badge/Android-15%20%C2%B7%2017-3ddc84?logo=android&logoColor=white">
   <img alt="Written in bash" src="https://img.shields.io/badge/written%20in-bash-4eaa25?logo=gnubash&logoColor=white">
-  <img alt="Version 0.1.2" src="https://img.shields.io/badge/version-0.1.2-257de0">
+  <img alt="Version 0.1.3" src="https://img.shields.io/badge/version-0.1.3-257de0">
 </p>
 
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/benchmark-dark.svg">
-    <img alt="droidcrate vs the Android Emulator. RAM used on the Mac when idle: sim 0.33 GB, box 3.7 GB, emulator 7.1 GB. CPU to run a 15-test suite: sim 7, box 21, emulator 190 core-seconds. Time until adb works: sim 0.6 s, box 5.7 s with the VM running or 15.3 s with it stopped, emulator 2.8 s from a snapshot or 14.0 s cold. droidsim limits covered: sim 3 of 15, box 13 of 15, emulator 15 of 15." src="docs/benchmark-light.svg" width="920">
+    <img alt="droidcrate vs the Android Emulator. RAM used on the Mac when idle: sim 0.33 GB, box 3.7 GB, emulator 7.1 GB. CPU to run a 15-test suite: sim 7, box 21, emulator 190 core-seconds. Time until adb works: sim 0.6 s, box 5.7 s with the VM running or 15.3 s with it stopped, emulator 2.8 s from a snapshot or 14.0 s cold. droidsim limits covered: sim 3 of 15, box 14 of 15, emulator 15 of 15." src="docs/benchmark-light.svg" width="920">
   </picture>
 </p>
 
@@ -26,7 +26,7 @@ The Android Emulator runs everything, but on a 16 GB Mac it takes about 7 GB of 
 The catch: it fakes the system services, so permission dialogs, deep links, WebView, multi-process apps, network changes and more don't work. It passes 3 of the 15 probes below.
 
 droidcrate puts both behind one command and adds a second backend, the **box**: [redroid](https://github.com/remote-android/redroid-doc) (Android 15 in Docker) inside a small [Lima](https://lima-vm.io) VM.
-The box has a real `system_server` and passes 13 of the 15 probes, using half the emulator's RAM and a ninth of its CPU.
+The box has a real `system_server` and passes 14 of the 15 probes, using half the emulator's RAM and a ninth of its CPU.
 `droidcrate run` sends each APK to droidsim unless the APK needs real Android.
 
 | | **sim**: droidsim (`android apksim`) | **box**: redroid in a Lima VM |
@@ -40,13 +40,13 @@ The box has a real `system_server` and passes 13 of the 15 probes, using half th
 | WebView, `android:process`, tablet sizes | – | ✅ |
 | Mock location, network on/off | – | ✅ `droidcrate location`, `droidcrate network` |
 | Google Play services | – | with a GApps image ([see below](#google-play-services)) |
-| Camera | – | – |
+| Camera | – | ✅ a test-pattern back camera ([see below](#camera)) |
 
 ## Install
 
 You need an Apple Silicon Mac with [Homebrew](https://brew.sh).
 
-**One-line installer.** It installs everything droidcrate needs (lima, scrcpy, adb, the Android CLI, the Android NDK), skips what you already have, then runs `droidcrate doctor`:
+**One-line installer.** It installs everything droidcrate needs (lima, scrcpy, adb, the Android CLI), skips what you already have, then runs `droidcrate doctor`:
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/chingiz/droidcrate/main/install.sh | bash
@@ -59,7 +59,7 @@ Add `-s -- --up` after `bash` to also create the VM (a few minutes, about 1.5 GB
 ```bash
 brew tap chingiz/droidcrate https://github.com/chingiz/droidcrate
 brew install chingiz/droidcrate/droidcrate   # the full name also marks it trusted (Homebrew 7)
-brew install --cask android-platform-tools android-cli android-ndk
+brew install --cask android-platform-tools android-cli
 ```
 
 **From a clone:**
@@ -67,7 +67,7 @@ brew install --cask android-platform-tools android-cli android-ndk
 ```bash
 git clone https://github.com/chingiz/droidcrate && cd droidcrate
 ln -s "$PWD/droidcrate" "$(brew --prefix)/bin/droidcrate"
-brew install lima scrcpy && brew install --cask android-platform-tools android-cli android-ndk
+brew install lima scrcpy && brew install --cask android-platform-tools android-cli
 ```
 
 Then, once:
@@ -163,8 +163,8 @@ Their sources are in [`bench/probes/`](bench/probes).
 | Runtime permission dialog | ❌ | ✅ | ✅ |
 | Tablet size via `wm size` / `wm density` | ❌ | ✅ | ✅ |
 | Google Play services | ❌ | ❌ | ✅ |
-| Camera | ❌ | ❌ | ✅ |
-| **Passed** | **3** | **13** | **15** |
+| Camera (box: test pattern, preview only) | ❌ | ✅ | ✅ |
+| **Passed** | **3** | **14** | **15** |
 
 Reproduce with `bench/bench.sh sim|box|emu all`, then `python3 bench/charts.py` to redraw the charts.
 
@@ -173,6 +173,7 @@ Reproduce with `bench/bench.sh sim|box|emu all`, then `python3 bench/charts.py` 
 | Env var | Default |
 |---|---|
 | `DROIDCRATE_IMAGE` | `redroid/redroid:15.0.0_64only-latest` |
+| `DROIDCRATE_CAMERA` | `1`; `0` runs the image without droidcrate's camera HAL |
 | `DROIDCRATE_ANNOTATION` | none (or pass `--annotation`) |
 | `DROIDCRATE_VM` | `droidcrate` |
 | `DROIDCRATE_BOOT_TIMEOUT` | `120` seconds |
@@ -194,13 +195,27 @@ DROIDCRATE_PROXY=proxy.corp:8080 droidcrate serial box  # if traffic may only le
 
 When these settings change, the box restarts with them on its next start; its data is kept.
 
+## Camera
+
+redroid ships no camera, so droidcrate adds one: a small camera HAL ([`camera/hal/`](camera/hal)) that gives the box one back camera showing a test pattern (an oval and a moving bar). The first `droidcrate up` or box start builds it into the box image inside the VM, in a few seconds. Nothing gets compiled on your Mac.
+
+That's enough for flows that only need the camera to open and show a preview, such as the camera screen of an identity check (KYC). What it doesn't do yet:
+
+- It shows a test pattern, not your Mac's webcam, and there is no front camera.
+- It offers the preview format and RGBA only, not YUV or JPEG: redroid's graphics allocator can't make YUV buffers. Apps that analyze frames or take a photo through CameraX (`ImageAnalysis`, `ImageCapture`), as many KYC SDKs do, can't set up those streams.
+- Bank apps often refuse rooted or debuggable devices and check Play Integrity. The box passes neither, camera or not.
+
+`DROIDCRATE_CAMERA=0` turns it off. To rebuild the HAL (only if you change it), run `camera/hal/build.sh`; it needs the Android NDK and the Android 15 camera AIDL sources.
+
 ## Google Play services
 
 The stock redroid images have no GMS. Build an image with MindTheGapps or LiteGapps for arm64 (for example with `ayasa520/redroid-script`, which goes up to Android 13), then:
 
 ```bash
-DROIDCRATE_IMAGE=my-redroid:13-gapps droidcrate run app.apk --box
+DROIDCRATE_CAMERA=0 DROIDCRATE_IMAGE=my-redroid:13-gapps droidcrate run app.apk --box
 ```
+
+The camera HAL is built for Android 15, hence `DROIDCRATE_CAMERA=0` on other versions.
 
 You also need to sign in with a Google account inside it. This part is the least tested.
 
@@ -208,7 +223,8 @@ You also need to sign in with a Google account inside it. This part is the least
 
 - **Verified:** on an M-series Mac (macOS 27, Lima 2.3, scrcpy 5.1): `doctor`, `up`, `serial box|sim`, `run --box` with a window, `--headless --timeout`, `location` and `network`.
 - **Not run yet:** `droidcrate test` and `run --sim`.
-- **No camera and no GPU passthrough.** redroid has no camera, so camera apps crash. Rendering is software (`redroid_gpu_mode=guest`): fine for tests, too slow for games.
+- **No GPU passthrough.** Rendering is software (`redroid_gpu_mode=guest`): fine for tests, too slow for games.
+- **The camera is a test pattern with preview only** (no YUV, no JPEG, no front camera). See [Camera](#camera).
 - **Android 17 and Espresso:** tests need Espresso ≥ 3.6 (3.7.0 is current). 3.5.x calls `InputManager.getInstance()`, which API 37 removed, so Compose clicks fail on droidsim and on the emulator alike.
 - **UI Automator on redroid:** `launcherPackageName` reports `com.android.settings` (FallbackHome). Wait on `currentPackageName` instead.
 - **Location is foreground-only:** fixes only reach foreground apps. A location test has to put an activity on screen first.
