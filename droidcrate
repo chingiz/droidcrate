@@ -8,7 +8,7 @@
 #   0 ok/exited, 1 app crashed, 2 could not start, 3 ANR, 124 still running at timeout (launch-check pass)
 set -euo pipefail
 
-VERSION="0.1.5"
+VERSION="0.1.6"
 SCRIPT_DIR="$(src="${BASH_SOURCE[0]}"
   while [[ -L "$src" ]]; do   # follow symlinks (brew / install.sh link the CLI into a bin dir)
     dir="$(cd "$(dirname "$src")" && pwd)"; src="$(readlink "$src")"; [[ "$src" == /* ]] || src="$dir/$src"
@@ -23,6 +23,7 @@ SIM_BASE_PORT="${DROIDCRATE_SIM_BASE_PORT:-5585}"
 ANNOTATION="${DROIDCRATE_ANNOTATION:-}"               # e.g. com.example.testing.NeedsFullAndroid
 STATE_DIR="${DROIDCRATE_STATE:-$HOME/.droidcrate}"
 BOOT_TIMEOUT="${DROIDCRATE_BOOT_TIMEOUT:-120}"
+SHOW_SECURE="${DROIDCRATE_SHOW_SECURE:-1}"            # 1: show FLAG_SECURE screens in the window and screenshots
 LIMA_HOST_IP="192.168.5.2"                         # the Mac, as seen from inside the VM (Lima user-mode network)
 
 mkdir -p "$STATE_DIR"
@@ -30,6 +31,7 @@ mkdir -p "$STATE_DIR"
 # ---------- helpers ----------
 die()  { echo "droidcrate: $*" >&2; exit 2; }
 log()  { echo "droidcrate: $*" >&2; }
+tmo()  { perl -e 'alarm shift; exec @ARGV' "$@"; }   # tmo <seconds> cmd...: adb shell can hang on a box that is down
 need() { command -v "$1" >/dev/null 2>&1 || die "'$1' not found. $2"; }
 
 lima() { limactl shell "$VM_NAME" -- "$@"; }
@@ -222,6 +224,10 @@ box_start() {   # box_start <instance> <profile> [fresh]
   until [[ "$(adb -s "$serial" shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" == "1" ]]; do
     sleep 1; t=$((t+1)); [[ $t -ge $BOOT_TIMEOUT ]] && die "Android did not finish booting in ${BOOT_TIMEOUT}s"
   done
+  # Apps mark screens with personal data FLAG_SECURE (bank apps do), and the window (scrcpy) and
+  # screenshots show those as black. Debuggable Android 15 builds, redroid included, can turn that off.
+  [[ "$SHOW_SECURE" == 0 ]] && SHOW_SECURE=0 || SHOW_SECURE=1
+  tmo 10 adb -s "$serial" shell settings put secure disable_secure_windows "$SHOW_SECURE" >/dev/null 2>&1 || true
   echo "$serial"
 }
 

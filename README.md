@@ -9,7 +9,7 @@
   <img alt="macOS on Apple Silicon" src="https://img.shields.io/badge/macOS-Apple%20Silicon-111?logo=apple&logoColor=white">
   <img alt="Android 15 and 17" src="https://img.shields.io/badge/Android-15%20%C2%B7%2017-3ddc84?logo=android&logoColor=white">
   <img alt="Written in bash" src="https://img.shields.io/badge/written%20in-bash-4eaa25?logo=gnubash&logoColor=white">
-  <img alt="Version 0.1.5" src="https://img.shields.io/badge/version-0.1.5-257de0">
+  <img alt="Version 0.1.6" src="https://img.shields.io/badge/version-0.1.6-257de0">
 </p>
 
 <p align="center">
@@ -174,6 +174,7 @@ Reproduce with `bench/bench.sh sim|box|emu all`, then `python3 bench/charts.py` 
 |---|---|
 | `DROIDCRATE_IMAGE` | `redroid/redroid:15.0.0_64only-latest` |
 | `DROIDCRATE_CAMERA` | `1`; `0` runs the image without droidcrate's camera HAL |
+| `DROIDCRATE_SHOW_SECURE` | `1`: screens an app marks secure (`FLAG_SECURE`, common in bank apps) show in the box's window and screenshots; `0` leaves them black, as Android does |
 | `DROIDCRATE_ANNOTATION` | none (or pass `--annotation`) |
 | `DROIDCRATE_VM` | `droidcrate` |
 | `DROIDCRATE_BOOT_TIMEOUT` | `120` seconds |

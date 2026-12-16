@@ -37,7 +37,8 @@ Learned while benchmarking:
 - Mock location on redroid needs `appops set com.android.shell android:mock_location allow` plus a `gps` test provider (`droidcrate location` does both). Fixes only reach foreground apps.
 - redroid's `launcherPackageName` is com.android.settings (FallbackHome).
 - droidsim: `am force-stop` does nothing (kill `apksim_engine` instead); `adb install -r` while the app runs stalls about 30 s; implicit intents need `-p`; `ctl location` doesn't reach `am instrument`.
-- An `adb shell` against a box that is offline, or still booting, can hang for minutes: wrap it in a timeout.
+- An `adb shell` against a box that is offline, or still booting, can hang for minutes: wrap it in a timeout (`tmo <seconds> cmd`).
+- `FLAG_SECURE` windows are black in scrcpy and `screencap` (a bank app looked "black after the KYC photo"). `settings put secure disable_secure_windows 1` (Android 15, debuggable builds; redroid is userdebug) shows them; `box_start` sets it on every start, `DROIDCRATE_SHOW_SECURE=0` opts out.
 
 Networking (2026-12-16, after "no internet on GlobalProtect"):
 - redroid uses 8.8.8.8 unless given `androidboot.redroid_net_dns*`; VPNs often block it. `box_net_args` passes the VM's resolver (Lima's, 192.168.5.2, answered on the Mac so it follows VPN DNS) and optional proxy args (`DROIDCRATE_DNS`, `DROIDCRATE_PROXY`, `DROIDCRATE_PROXY_PAC`).
