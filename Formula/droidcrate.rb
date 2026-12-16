@@ -2,8 +2,8 @@ class Droidcrate < Formula
   desc "Run Android apps on Apple Silicon Macs without the emulator"
   homepage "https://github.com/chingiz/droidcrate"
   url "https://github.com/chingiz/droidcrate.git",
-      tag:      "v0.1.1",
-      revision: "6736f4e68c4d1c007e30100993c31d24ef038339"
+      tag:      "v0.1.2",
+      revision: "9b6cdd8a2226818684b82c0b4566288a2fa0a203"
   head "https://github.com/chingiz/droidcrate.git", branch: "main"
 
   depends_on arch: :arm64
