@@ -38,6 +38,14 @@ Learned while benchmarking:
 - droidsim: `am force-stop` does nothing (kill `apksim_engine` instead); `adb install -r` while the app runs stalls about 30 s; implicit intents need `-p`; `ctl location` doesn't reach `am instrument`.
 - An `adb shell` against a box that is offline, or still booting, can hang for minutes: wrap it in a timeout.
 
+Networking (2026-12-16, after "no internet on GlobalProtect"):
+- redroid uses 8.8.8.8 unless given `androidboot.redroid_net_dns*`; VPNs often block it. `box_net_args` passes the VM's resolver (Lima's, 192.168.5.2, answered on the Mac so it follows VPN DNS) and optional proxy args (`DROIDCRATE_DNS`, `DROIDCRATE_PROXY`, `DROIDCRATE_PROXY_PAC`).
+- The container carries a `droidcrate.net` label with those args; `box_start` recreates the container (data volume kept) when they change. Compare exactly, not as a substring.
+- redroid applies the proxy as the Ethernet network's HttpProxy, not `settings global http_proxy`.
+- From the VM (and containers), 192.168.5.2 also reaches the Mac's localhost, so a local proxy works.
+- droidsim does DNS through macOS getaddrinfo (libjavacore imports it), so the sim follows the Mac's DNS and isn't affected.
+- `droidcrate netcheck` checks Mac, VM and Android hop by hop. To reproduce a VPN DNS block: `iptables -I DOCKER-USER -d 8.8.8.8 -p udp --dport 53 -j DROP` in the VM.
+
 Next steps:
 1. Try `droidcrate test` on a real project (sim + box split)
 2. Exercise `run --sim` (`serial sim` works; the benchmark used it)

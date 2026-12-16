@@ -9,7 +9,7 @@
   <img alt="macOS on Apple Silicon" src="https://img.shields.io/badge/macOS-Apple%20Silicon-111?logo=apple&logoColor=white">
   <img alt="Android 15 and 17" src="https://img.shields.io/badge/Android-15%20%C2%B7%2017-3ddc84?logo=android&logoColor=white">
   <img alt="Written in bash" src="https://img.shields.io/badge/written%20in-bash-4eaa25?logo=gnubash&logoColor=white">
-  <img alt="Version 0.1.0" src="https://img.shields.io/badge/version-0.1.0-257de0">
+  <img alt="Version 0.1.0" src="https://img.shields.io/badge/version-0.1.1-257de0">
 </p>
 
 <p align="center">
@@ -91,6 +91,7 @@ droidcrate screenshot out.png
 droidcrate input tap 500 900
 droidcrate location 52.2297 21.0122             # mock GPS fix (only foreground apps receive it)
 droidcrate network off                          # take the box offline; `network on` brings it back
+droidcrate netcheck                             # box has no internet? shows where it stops (Mac, VM, Android)
 droidcrate status
 droidcrate down                                 # stop all instances and the VM
 ```
@@ -175,8 +176,23 @@ Reproduce with `bench/bench.sh sim|box|emu all`, then `python3 bench/charts.py` 
 | `DROIDCRATE_ANNOTATION` | none (or pass `--annotation`) |
 | `DROIDCRATE_VM` | `droidcrate` |
 | `DROIDCRATE_BOOT_TIMEOUT` | `120` seconds |
+| `DROIDCRATE_DNS` | the VM's resolver, which follows the Mac's DNS (comma-separate several) |
+| `DROIDCRATE_PROXY` | none; `host:port` for Android's HTTP proxy (`127.0.0.1` means the Mac) |
+| `DROIDCRATE_PROXY_PAC` | none; a PAC URL instead of `DROIDCRATE_PROXY` |
+| `DROIDCRATE_PROXY_EXCLUDE` | none; comma-separated hosts that skip the proxy |
 
 To change the VM's CPUs or memory, edit [`lima/droidcrate.yaml`](lima/droidcrate.yaml) before `droidcrate up`.
+
+## On a corporate VPN (GlobalProtect and the like)
+
+The box follows the Mac's network: its traffic leaves through the Mac, and Android's DNS goes to the VM's resolver, which uses the Mac's DNS, VPN included. If the box still has no internet, run `droidcrate netcheck`. It checks the Mac, the VM and Android in turn and says what to set:
+
+```bash
+DROIDCRATE_DNS=10.0.0.53 droidcrate serial box          # a DNS server your network allows
+DROIDCRATE_PROXY=proxy.corp:8080 droidcrate serial box  # if traffic may only leave through a proxy
+```
+
+When these settings change, the box restarts with them on its next start; its data is kept.
 
 ## Google Play services
 

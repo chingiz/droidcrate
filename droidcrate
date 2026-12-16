@@ -8,7 +8,7 @@
 #   0 ok/exited, 1 app crashed, 2 could not start, 3 ANR, 124 still running at timeout (launch-check pass)
 set -euo pipefail
 
-VERSION="0.1.0"
+VERSION="0.1.1"
 SCRIPT_DIR="$(src="${BASH_SOURCE[0]}"
   while [[ -L "$src" ]]; do   # follow symlinks (brew / install.sh link the CLI into a bin dir)
     dir="$(cd "$(dirname "$src")" && pwd)"; src="$(readlink "$src")"; [[ "$src" == /* ]] || src="$dir/$src"
@@ -22,6 +22,7 @@ SIM_BASE_PORT="${DROIDCRATE_SIM_BASE_PORT:-5585}"
 ANNOTATION="${DROIDCRATE_ANNOTATION:-}"               # e.g. com.example.testing.NeedsFullAndroid
 STATE_DIR="${DROIDCRATE_STATE:-$HOME/.droidcrate}"
 BOOT_TIMEOUT="${DROIDCRATE_BOOT_TIMEOUT:-120}"
+LIMA_HOST_IP="192.168.5.2"                         # the Mac, as seen from inside the VM (Lima user-mode network)
 
 mkdir -p "$STATE_DIR"
 
@@ -94,6 +95,31 @@ box_vm_up() {
   fi
 }
 
+box_net_args() {   # Android's DNS and proxy as redroid boot args, one per line
+  # Without DNS args redroid uses 8.8.8.8, which corporate VPNs (GlobalProtect and the like) often
+  # block. The VM's resolver is Lima's, answered on the Mac side, so it follows the Mac's DNS, VPN included.
+  local dns="${DROIDCRATE_DNS:-}" d i=0
+  [[ -n "$dns" ]] || dns="$(lima awk '/^nameserver/ { print $2; exit }' /run/systemd/resolve/resolv.conf 2>/dev/null || true)"
+  [[ -n "$dns" ]] || dns="$LIMA_HOST_IP"
+  for d in ${dns//,/ }; do i=$((i+1)); echo "androidboot.redroid_net_dns$i=$d"; done
+  echo "androidboot.redroid_net_ndns=$i"
+  if [[ -n "${DROIDCRATE_PROXY_PAC:-}" ]]; then
+    echo "androidboot.redroid_net_proxy_type=pac"
+    echo "androidboot.redroid_net_proxy_pac=$DROIDCRATE_PROXY_PAC"
+  elif [[ -n "${DROIDCRATE_PROXY:-}" ]]; then
+    local p="${DROIDCRATE_PROXY#*://}" host port
+    p="${p%/}"; host="${p%:*}"; port="${p##*:}"
+    [[ "$host" == "$p" ]] && port=3128
+    # a proxy on the Mac's own localhost is reachable from the VM at Lima's host address
+    case "$host" in localhost|127.0.0.1) host="$LIMA_HOST_IP" ;; esac
+    echo "androidboot.redroid_net_proxy_type=static"
+    echo "androidboot.redroid_net_proxy_host=$host"
+    echo "androidboot.redroid_net_proxy_port=$port"
+    [[ -n "${DROIDCRATE_PROXY_EXCLUDE:-}" ]] && echo "androidboot.redroid_net_proxy_exclude_list=$DROIDCRATE_PROXY_EXCLUDE"
+  fi
+  return 0
+}
+
 box_start() {   # box_start <instance> <profile> [fresh]
   local inst="$1" profile="$2" fresh="${3:-}" port name w h dpi
   box_vm_up
@@ -106,10 +132,21 @@ box_start() {   # box_start <instance> <profile> [fresh]
     lima sudo docker volume rm "$name-data" >/dev/null 2>&1 || true
   fi
 
+  local net=() a
+  while IFS= read -r a; do net+=("$a"); done < <(box_net_args)
+  local net_label; net_label="$(IFS=,; echo "${net[*]}")"
+
+  if lima sudo docker ps --format '{{.Names}}' | grep -qx "$name" \
+     && [[ "$(lima sudo docker inspect -f '{{index .Config.Labels "droidcrate.net"}}' "$name" 2>/dev/null)" != "$net_label" ]]; then
+    log "box '$inst' was started with other network settings (DNS/proxy); restarting it, data is kept"
+    lima sudo docker rm -f "$name" >/dev/null 2>&1 || true
+  fi
+
   if ! lima sudo docker ps --format '{{.Names}}' | grep -qx "$name"; then
     lima sudo docker rm -f "$name" >/dev/null 2>&1 || true
     log "starting redroid '$inst' ($BOX_IMAGE, $profile) on port $port"
     lima sudo docker run -d --name "$name" --privileged \
+      --label "droidcrate.net=$net_label" \
       -p "127.0.0.1:$port:5555" \
       -v "$name-data:/data" \
       "$BOX_IMAGE" \
@@ -117,7 +154,8 @@ box_start() {   # box_start <instance> <profile> [fresh]
       androidboot.use_memfd=1 \
       "androidboot.redroid_width=$w" \
       "androidboot.redroid_height=$h" \
-      "androidboot.redroid_dpi=$dpi" >/dev/null
+      "androidboot.redroid_dpi=$dpi" \
+      "${net[@]}" >/dev/null
   fi
 
   local serial; serial="$(box_serial "$inst")"
@@ -357,6 +395,64 @@ cmd_network() {   # droidcrate network off|on [--instance N]: take the box offli
   log "box '$inst' network $want"
 }
 
+cmd_netcheck() {   # droidcrate netcheck [--instance N]: find the hop where the box's internet stops
+  local inst="a1" probe="connectivitycheck.gstatic.com" code dns line proxy problems=0
+  local url="https://$probe/generate_204"
+  [[ "${1:-}" == "--instance" ]] && inst="$2"
+  pass() { echo "  ok    $*"; }
+  fail() { echo "  FAIL  $*"; problems=$((problems+1)); }
+  info() { echo "  --    $*"; }
+
+  echo "droidcrate netcheck (box '$inst')"
+  echo "Mac"
+  code="$(curl -sS -m 8 -o /dev/null -w '%{http_code}' "$url" 2>/dev/null || true)"
+  [[ "$code" == 204 ]] && pass "HTTPS to $probe" || fail "HTTPS to $probe from the Mac (got ${code:-no answer}): fix the Mac's own connection first"
+  line="$(route -n get default 2>/dev/null | awk '/interface:/ { print $2 }' || true)"
+  [[ "$line" == utun* || "$line" == gpd* ]] && info "default route goes through $line (a VPN)" || info "default route goes through ${line:-?}"
+  proxy="$(scutil --proxy 2>/dev/null | awk '
+    / HTTPSEnable : 1/ { on = 1 } / HTTPSProxy : / { h = $3 } / HTTPSPort : / { p = $3 }
+    / ProxyAutoConfigEnable : 1/ { pac = 1 } / ProxyAutoConfigURLString : / { u = $3 }
+    END { if (on && h) print h ":" p; else if (pac && u) print "PAC " u }' || true)"
+  [[ -n "$proxy" ]] && info "the Mac uses a proxy: $proxy" || info "the Mac uses no HTTP proxy"
+
+  echo "VM ($VM_NAME)"
+  if [[ "$(limactl list --format '{{.Status}}' "$VM_NAME" 2>/dev/null)" != Running ]]; then
+    fail "VM is not running (droidcrate up)"; return 1
+  fi
+  lima getent hosts "$probe" >/dev/null 2>&1 && pass "DNS lookup of $probe" || fail "the VM can't resolve $probe"
+  code="$(lima curl -sS -m 8 -o /dev/null -w '%{http_code}' "$url" 2>/dev/null || true)"
+  [[ "$code" == 204 ]] && pass "HTTPS to $probe" || fail "HTTPS to $probe from the VM (got ${code:-no answer})"
+
+  echo "Android (box '$inst')"
+  local serial; serial="$(box_serial "$inst")"
+  if ! lima sudo docker ps --format '{{.Names}}' | grep -qx "droidcrate-$inst" \
+     || ! adb connect "$serial" 2>/dev/null | grep -q connected; then
+    fail "box '$inst' is not running (droidcrate serial box)"; return 1
+  fi
+  dns="$(adb -s "$serial" shell dumpsys connectivity 2>/dev/null | grep -m1 -oE 'DnsAddresses: \[[^]]*\]' | tr -d '/' || true)"
+  info "${dns:-DnsAddresses: unknown}"
+  if [[ "$dns" == *8.8.8.8* && -z "${DROIDCRATE_DNS:-}" ]]; then
+    fail "Android still uses 8.8.8.8 (box started by droidcrate 0.1.0): 'droidcrate serial box' restarts it with the VM's DNS"
+  fi
+  line="$(adb -s "$serial" shell "ping -c 1 -W 3 $probe 2>&1 | head -1" 2>/dev/null | tr -d '\r' || true)"
+  [[ "$line" == PING* ]] && pass "DNS lookup of $probe" || fail "Android can't resolve $probe ($line)"
+  line="$(adb -s "$serial" shell dumpsys connectivity 2>/dev/null | grep -m1 'NetworkAgentInfo{network{' || true)"
+  [[ "$line" == *"&VALIDATED&"* ]] && pass "Android's own internet check (network VALIDATED)" \
+    || fail "Android's own internet check has not passed (network not VALIDATED)"
+  proxy="$(adb -s "$serial" shell dumpsys connectivity 2>/dev/null | grep -m1 -oE 'HttpProxy: \[[^]]*\] [0-9]+' || true)"
+  [[ -n "$proxy" ]] && info "Android's network proxy: ${proxy#HttpProxy: }" || info "Android uses no proxy"
+
+  if [[ $problems -gt 0 ]]; then
+    echo
+    echo "If Android can't resolve names, point it at a DNS server your network allows:"
+    echo "  DROIDCRATE_DNS=<ip> droidcrate serial box        (the box restarts with the new setting)"
+    echo "If your network only lets traffic out through a proxy, give Android the proxy:"
+    echo "  DROIDCRATE_PROXY=host:port droidcrate serial box   (or DROIDCRATE_PROXY_PAC=<url>)"
+    return 1
+  fi
+  echo "all good"
+}
+
 cmd_logs() {   # redroid's init logs to the VM kernel log, not container stdout, so show both
   local name="droidcrate-${1:-a1}"
   lima sudo docker inspect -f '{{.Name}}: {{.State.Status}} (exit {{.State.ExitCode}}, started {{.State.StartedAt}})' "$name" \
@@ -427,6 +523,7 @@ droidcrate $VERSION: run Android apps locally without the emulator
   droidcrate test --annotation FQCN   tests without FQCN on sim, tests with FQCN on box
   droidcrate screenshot|input|logcat|location [--instance N] [--sim] ...
   droidcrate network off|on [--instance N]  take a box instance offline / back online
+  droidcrate netcheck [--instance N] check the box's internet hop by hop (Mac, VM, Android)
   droidcrate window [--instance N]    open a controllable window on a box instance (scrcpy)
   droidcrate logs [instance]          container state + VM kernel log (where redroid's init logs)
   droidcrate stop [instance]          stop one instance
@@ -446,6 +543,7 @@ main() {
     test)      cmd_test "$@" ;;
     screenshot|input|logcat|location) cmd_shell_like "$cmd" "$@" ;;
     network)   cmd_network "$@" ;;
+    netcheck)  cmd_netcheck "$@" ;;
     window)    # open a controllable window on a running box instance
                need scrcpy "Install with: brew install scrcpy"
                inst="a1"; [[ "${1:-}" == "--instance" ]] && inst="$2"
