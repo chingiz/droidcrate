@@ -10,6 +10,7 @@
   <img alt="Android 15 and 17" src="https://img.shields.io/badge/Android-15%20%C2%B7%2017-3ddc84?logo=android&logoColor=white">
   <img alt="Written in bash" src="https://img.shields.io/badge/written%20in-bash-4eaa25?logo=gnubash&logoColor=white">
   <img alt="Version 0.1.6" src="https://img.shields.io/badge/version-0.1.6-257de0">
+  <a href="LICENSE"><img alt="License: Apache 2.0" src="https://img.shields.io/badge/license-Apache%202.0-d22128"></a>
 </p>
 
 <p align="center">
@@ -247,3 +248,8 @@ rm -rf ~/.droidcrate
 ## Credits
 
 droidcrate is glue. The work is done by [droidsim / the Android CLI](https://developer.android.com/tools/agents/android-cli), [redroid](https://github.com/remote-android/redroid-doc), [Lima](https://lima-vm.io) and [scrcpy](https://github.com/Genymobile/scrcpy).
+
+## License
+
+[Apache License 2.0](LICENSE). [NOTICE](NOTICE) lists the third-party code inside the prebuilt camera HAL.
+droidsim, redroid, Lima and scrcpy aren't part of this repo; each has its own license.

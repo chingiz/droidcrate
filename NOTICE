@@ -1,0 +1,16 @@
+droidcrate
+Copyright 2026 Chingiz Huseynzade
+
+Licensed under the Apache License, Version 2.0 (see LICENSE).
+
+The prebuilt camera HAL, camera/hal/droidcrate-camera, also contains:
+
+- Code generated from the Android Open Source Project's camera, graphics and
+  common AIDL interfaces (hardware/interfaces).
+  Copyright The Android Open Source Project.
+  Licensed under the Apache License, Version 2.0.
+
+- The C++ runtime from the Android NDK (libc++ and libc++abi), part of the
+  LLVM Project.
+  Licensed under the Apache License, Version 2.0, with LLVM Exceptions
+  (https://llvm.org/LICENSE.txt).
