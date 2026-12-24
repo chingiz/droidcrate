@@ -27,7 +27,7 @@ THEMES = {
 }
 FONT = "-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif"
 NAMES = {"sim": "droidcrate sim", "native": "droidcrate native", "box": "droidcrate box", "emu": "Android Emulator"}
-ORDER = ("sim", "native", "box", "emu")
+ORDER = ("native", "sim", "box", "emu")
 
 
 def rows(name):
@@ -127,8 +127,8 @@ def main():
                   lambda v: f"{v:.0f}")
     y2 = max(ha, hb) + 40
     c, hc = panel(0, y2, cw, "Time until adb works", "seconds · lower is better",
-                  [("sim", bt("sim", "adbd start (warm instance)"), True),
-                   ("native", bt("native", "start, existing instance"), True),
+                  [("native", bt("native", "start, existing instance"), True),
+                   ("sim", bt("sim", "adbd start (warm instance)"), True),
                    ("box, VM running", bt("box", "container start, existing /data (VM up)"), True),
                    ("box, VM stopped", bt("box", "VM cold start to Android (VM + container)"), True),
                    ("emulator, snapshot", bt("emu", "quick boot (snapshot)"), False),
