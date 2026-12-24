@@ -9,7 +9,7 @@
 #   0 ok/exited, 1 app crashed, 2 could not start, 3 ANR, 124 still running at timeout (launch-check pass)
 set -euo pipefail
 
-VERSION="0.1.6"
+VERSION="0.1.7"
 SCRIPT_DIR="$(src="${BASH_SOURCE[0]}"
   while [[ -L "$src" ]]; do   # follow symlinks (brew / install.sh link the CLI into a bin dir)
     dir="$(cd "$(dirname "$src")" && pwd)"; src="$(readlink "$src")"; [[ "$src" == /* ]] || src="$dir/$src"
@@ -23,6 +23,10 @@ BOX_BASE_PORT="${DROIDCRATE_BASE_PORT:-5600}"       # forwarded range 5600-5619
 SIM_BASE_PORT="${DROIDCRATE_SIM_BASE_PORT:-5585}"
 NATIVE_BASE_PORT="${DROIDCRATE_NATIVE_BASE_PORT:-5650}"
 ENGINE="${DROIDCRATE_ENGINE:-}"                       # droidcrate-engine's program, if it isn't where find_engine looks
+ENGINE_VERSION="0.1.0"                               # the engine that `up --native` installs: closed source, with its own license
+ENGINE_SHA256="cf74dc4abde67cb2957343acd808938e45379d22dbdf095ab4d2e622e8376e8c"
+ENGINE_TEAM=""                                       # the Apple team that has to have signed it; 0.1.0 has no Apple signature yet
+ENGINE_URL="https://github.com/chingiz/droidcrate/releases/download/engine-v$ENGINE_VERSION/droidcrate-engine-$ENGINE_VERSION-arm64.tar.gz"
 ANNOTATION="${DROIDCRATE_ANNOTATION:-}"               # e.g. com.example.testing.NeedsFullAndroid
 STATE_DIR="${DROIDCRATE_STATE:-$HOME/.droidcrate}"
 BOOT_TIMEOUT="${DROIDCRATE_BOOT_TIMEOUT:-120}"
@@ -303,24 +307,77 @@ box_stop() {
 find_engine() {
   local e
   if [[ -n "$ENGINE" ]]; then [[ -x "$ENGINE" ]] && echo "$ENGINE"; return; fi
-  e="$(engine_checkout)/build/droidcrate-engine"
-  [[ -x "$e" ]] && echo "$e"
+  for e in "$(engine_checkout)"/{bin,build}/droidcrate-engine; do
+    [[ -x "$e" ]] && { echo "$e"; return; }
+  done
+  return 1
 }
-engine_checkout() {   # where the engine's source is, or belongs: next to a clone of droidcrate, or in STATE_DIR
+engine_checkout() {   # where the engine is, or belongs: its source next to a clone of droidcrate, or in STATE_DIR
   local next; next="$(dirname "$SCRIPT_DIR")/droidcrate-engine"
   if [[ -f "$next/Makefile" ]]; then echo "$next"; else echo "$STATE_DIR/droidcrate-engine"; fi
 }
 need_engine() {   # sets ENGINE
-  ENGINE="$(find_engine)" || die "the native backend needs droidcrate-engine in $(engine_checkout), then: droidcrate up --native"
+  ENGINE="$(find_engine)" || die "the native backend isn't installed (run: droidcrate up --native)"
 }
-engine_home()    { (cd "$(dirname "$1")/.." && pwd); }   # the engine's checkout, which has Android's files
+engine_home()    { (cd "$(dirname "$1")/.." && pwd); }   # the engine's folder, which has Android's files
 native_dir()     { echo "$STATE_DIR/native/$1"; }
 native_running() { ENGINE="$(find_engine)" && "$ENGINE" status "$(native_dir "$1")" >/dev/null 2>&1; }
 
-native_setup() {   # build the engine and copy Android's files out of a box, or bring both up to date
+engine_license() {   # engine_license <EULA file> <flag>: the engine isn't under droidcrate's license, so ask
+  local answer
+  cat >&2 <<EOF
+
+droidcrate-engine is closed-source software by Chingiz Huseynzade and has its own license.
+  Free      for personal use, students and teachers, and open-source projects
+  At work   free for 30 days, then it needs a paid license
+  Not OK    passing it on, changing it, reverse engineering it
+The whole agreement: https://github.com/chingiz/droidcrate/blob/main/docs/ENGINE-EULA.txt
+
+EOF
+  if [[ "$2" == --accept-eula ]]; then log "license accepted with --accept-eula"; return 0; fi
+  [[ -t 0 ]] || { log "to accept it without being asked, run: droidcrate up --native --accept-eula"; return 1; }
+  while true; do
+    read -r -p "Do you accept it? [yes/no, r to read it] " answer || return 1
+    case "$answer" in [Yy]|[Yy][Ee][Ss]) return 0 ;; [Rr]) "${PAGER:-less}" "$1" ;; [Nn]*) return 1 ;; esac
+  done
+}
+
+engine_install() {   # engine_install <folder> [--accept-eula]: get the signed engine, or its newer version
+  local home="$1" tmp new f why="" rule=()
+  [[ "$(cat "$home/VERSION" 2>/dev/null)" != "$ENGINE_VERSION" ]] || return 0
+  [[ "$(uname -m)" == arm64 ]] || die "the native backend needs an Apple Silicon Mac"
+  [[ ! -e "$home" || -f "$home/VERSION" ]] || die "$home is in the way: it isn't an installed engine"
+  for f in "$STATE_DIR"/native/*/; do
+    [[ -d "$f" ]] && native_running "$(basename "$f")" && die "stop native instance '$(basename "$f")' first: droidcrate stop --native --instance $(basename "$f")"
+  done
+  mkdir -p "$STATE_DIR"; tmp="$(mktemp -d "$STATE_DIR/engine.XXXXXX")"; new="$tmp/droidcrate-engine-$ENGINE_VERSION"
+  [[ -z "$ENGINE_TEAM" ]] || rule=(-R="anchor apple generic and certificate leaf[subject.OU] = \"$ENGINE_TEAM\"")
+  log "downloading droidcrate-engine $ENGINE_VERSION (5 MB)"
+  if ! curl -fsSL --retry 3 -o "$tmp/engine.tar.gz" "$ENGINE_URL"; then why="could not download $ENGINE_URL"
+  elif [[ "$(shasum -a 256 < "$tmp/engine.tar.gz" | cut -d' ' -f1)" != "$ENGINE_SHA256" ]]; then why="the download isn't the expected file (checksum differs)"
+  elif ! tar -xzf "$tmp/engine.tar.gz" -C "$tmp"; then why="could not unpack the engine"
+  elif ! codesign --verify --strict ${rule[@]+"${rule[@]}"} "$new/bin/droidcrate-engine" 2>/dev/null; then
+    why="the engine's signature isn't valid"
+  elif ! cmp -s "$new/EULA.txt" "$home/EULA.accepted" && ! engine_license "$new/EULA.txt" "${2:-}"; then why="license not accepted, nothing installed"
+  fi
+  [[ -z "$why" ]] || { rm -rf "$tmp"; die "$why"; }
+  cp "$new/EULA.txt" "$new/EULA.accepted"
+  if [[ -d "$home" ]]; then   # an update keeps Android's files
+    for f in rootfs rootfs.ready; do [[ ! -e "$home/$f" ]] || mv "$home/$f" "$new/"; done
+    mv "$home" "$tmp/old"
+  fi
+  mv "$new" "$home"; rm -rf "$tmp"
+  log "installed droidcrate-engine $ENGINE_VERSION in $home"
+}
+
+native_setup() {   # native_setup [--accept-eula]: install the engine and copy Android's files out of a box, or update both
   local home
-  if [[ -n "$ENGINE" ]]; then need_engine; home="$(engine_home "$ENGINE")"; else home="$(engine_checkout)"; fi
-  [[ -x "$home/scripts/setup.sh" ]] || die "no droidcrate-engine in $home (its source goes there)"
+  [[ $# == 0 || "$*" == --accept-eula ]] || die "usage: droidcrate up --native [--accept-eula]"
+  if [[ -n "$ENGINE" ]]; then need_engine; home="$(engine_home "$ENGINE")"
+  else
+    home="$(engine_checkout)"
+    [[ -f "$home/Makefile" ]] || engine_install "$home" "$@"   # with its source there, setup.sh builds it
+  fi
   if [[ ! -d "$home/rootfs" ]]; then
     log "the engine needs Android's files: copying them out of box 'a1' (once, about 2 GB)"
     box_start a1 phone >/dev/null
@@ -770,7 +827,7 @@ cmd_doctor() {
   local e
   if ! e="$(find_engine)"; then
     if [[ -n "$ENGINE" ]]; then echo "  MISS native engine  -> DROIDCRATE_ENGINE=$ENGINE isn't a program"; ok=0
-    else echo "  --   native backend not set up (optional; needs droidcrate-engine, then: droidcrate up --native)"; fi
+    else echo "  --   native backend not installed (optional: droidcrate up --native)"; fi
   elif [[ -e "$(engine_home "$e")/rootfs.ready" ]]; then echo "  ok   native engine"
   else echo "  --   native engine has no Android files yet (droidcrate up --native copies them from the box)"; fi
   [[ $ok -eq 1 ]]
@@ -780,7 +837,8 @@ usage() {
   cat <<EOF
 droidcrate $VERSION: run Android apps locally without the emulator
 
-  droidcrate up [--native]            create/start the Linux VM for the box backend, or set up the native one
+  droidcrate up                       create/start the Linux VM for the box backend
+  droidcrate up --native [--accept-eula]  install or update the native backend (closed source, own license)
   droidcrate run app.apk [opts]       run an APK (auto-picks backend)
       --sim | --box | --native      force a backend (native: real Android without a VM, experimental)
       --needs gms,permissions,...   route to box (real Android) for these features
@@ -803,7 +861,7 @@ EOF
 main() {
   local cmd="${1:-help}"; shift || true
   case "$cmd" in
-    up)        if [[ "${1:-}" == --native ]]; then native_setup; log "native backend ready"
+    up)        if [[ "${1:-}" == --native ]]; then shift; native_setup "$@"; log "native backend ready"
                else box_vm_up; box_image >/dev/null; log "VM ready"; fi ;;
     run)       cmd_run "$@" ;;
     serial)    cmd_serial "$@" ;;

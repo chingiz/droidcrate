@@ -10,7 +10,7 @@
   <img alt="macOS on Apple Silicon" src="https://img.shields.io/badge/macOS-Apple%20Silicon-111?logo=apple&logoColor=white">
   <img alt="Android 15 and 17" src="https://img.shields.io/badge/Android-15%20%C2%B7%2017-3ddc84?logo=android&logoColor=white">
   <img alt="Written in bash" src="https://img.shields.io/badge/written%20in-bash-4eaa25?logo=gnubash&logoColor=white">
-  <img alt="Version 0.1.6" src="https://img.shields.io/badge/version-0.1.6-257de0">
+  <img alt="Version 0.1.7" src="https://img.shields.io/badge/version-0.1.7-257de0">
   <a href="LICENSE"><img alt="License: Apache 2.0" src="https://img.shields.io/badge/license-Apache%202.0-d22128"></a>
 </p>
 
@@ -31,7 +31,7 @@ droidcrate puts both behind one command and adds a second backend, the **box**: 
 The box has a real `system_server` and passes 14 of the 15 probes, using half the emulator's RAM and a ninth of its CPU.
 `droidcrate run` sends each APK to droidsim unless the APK needs real Android.
 
-A third backend, **native**, is experimental: the box's Android 15 as ordinary macOS processes, without a VM. It passes the same 14 probes with less than half the box's RAM. Its engine isn't public yet ([see below](#native-real-android-without-a-vm-experimental)).
+A third backend, **native**, is experimental: the box's Android 15 as ordinary macOS processes, without a VM. It passes the same 14 probes with less than half the box's RAM. Its engine is closed source with [its own license](#the-engines-license): free for personal use, students and open-source projects ([see below](#native-real-android-without-a-vm-experimental)).
 
 | | **sim**: droidsim (`android apksim`) | **box**: redroid in a Lima VM | **native**: no VM (experimental) |
 |---|---|---|---|
@@ -121,10 +121,8 @@ The manifest check uses `aapt2` from the Android SDK's build-tools, if it's inst
 
 `--native` runs the same Android 15 as the box, with its real `system_server`, as ordinary macOS processes. There is no VM and no emulator: a separate program, droidcrate-engine, answers Android's Linux system calls on macOS and shows the screen in its own window, so scrcpy isn't needed either.
 
-**The engine isn't public yet**, so for now this backend only works for people with access to its source, which goes into `~/.droidcrate/droidcrate-engine`.
-
 ```bash
-droidcrate up --native                          # builds the engine, copies Android's files out of the box (2 GB)
+droidcrate up --native                          # downloads the engine (5 MB), asks about its license, copies Android's files out of the box (2 GB)
 droidcrate run app.apk --native                 # own window; --headless, --timeout, --profile, --fresh work as on the box
 droidcrate serial native                        # prints 127.0.0.1:56xx for adb / Android Studio
 droidcrate screenshot --native out.png          # also input, logcat, location, window, network, netcheck, logs, stop
@@ -142,10 +140,25 @@ droidcrate test --annotation FQCN --native      # annotated tests on native inst
 | Probes passed, of 15 | 14 | 14 (the same ones) |
 
 - `run` never picks native by itself; you ask for it with `--native`.
+- It needs macOS 14.4 or newer. After you update droidcrate, run `droidcrate up --native` again: it updates the engine and keeps your instances.
 - Android's `localhost` is your Mac's `localhost`, and so is `10.0.2.2`, as on the emulator.
 - Its internet is the Mac's own, and names are looked up at the first DNS server in the Mac's `/etc/resolv.conf`. `DROIDCRATE_DNS` and `DROIDCRATE_PROXY` work as on the box. It hasn't been tried on a corporate VPN yet.
 - Like the box, it has no Play services and renders in software. Video playback, which is black on the box, hasn't been tried. An app that checks its own code in memory can also notice that the engine changed it.
 - Instances live in `~/.droidcrate/native/`, and about 400 MB of prepared code in `~/Library/Caches/droidcrate-engine`.
+
+### The engine's license
+
+droidcrate is open source, but droidcrate-engine isn't. It is a compiled program under its own [license agreement](docs/ENGINE-EULA.txt):
+
+- **Free** for personal use, students and teachers, and work on open-source projects (their CI too).
+- **At work** it is free for 30 days. After that your company needs a paid license: [open an issue](https://github.com/chingiz/droidcrate/issues) to ask for one, without confidential details.
+- You may not pass it on, change it or reverse engineer it. What you make with it is yours, and you may publish benchmarks.
+
+`droidcrate up --native` asks whether you accept it; in scripts, use `droidcrate up --native --accept-eula`.
+The parts of Android's runtime in the download keep their own open-source licenses, and the source of the GPL parts is included.
+The sim and box backends don't use the engine.
+
+Version 0.1.0 isn't signed by Apple yet. `droidcrate up --native` checks the download's checksum instead. If you download the engine with a browser, macOS warns about it, and Macs managed by a company may refuse to run it.
 
 ## Split your instrumented tests
 
@@ -217,7 +230,7 @@ Reproduce with `bench/bench.sh sim|box|native|emu all`, then `python3 bench/char
 | `DROIDCRATE_PROXY` | none; `host:port` for Android's HTTP proxy (`127.0.0.1` means the Mac) |
 | `DROIDCRATE_PROXY_PAC` | none; a PAC URL instead of `DROIDCRATE_PROXY` |
 | `DROIDCRATE_PROXY_EXCLUDE` | none; comma-separated hosts that skip the proxy |
-| `DROIDCRATE_ENGINE` | none; the path of droidcrate-engine's program, for `--native` |
+| `DROIDCRATE_ENGINE` | none; another droidcrate-engine program to use for `--native` |
 | `DROIDCRATE_NATIVE_BASE_PORT` | `5650`; native instances use this port and the 19 after it |
 
 To change the VM's CPUs or memory, edit [`lima/droidcrate.yaml`](lima/droidcrate.yaml) before `droidcrate up`.
@@ -289,4 +302,5 @@ droidcrate is glue. The work is done by [droidsim / the Android CLI](https://dev
 ## License
 
 [Apache License 2.0](LICENSE). [NOTICE](NOTICE) lists the third-party code inside the prebuilt camera HAL.
+The optional droidcrate-engine, which `up --native` downloads, is closed source under [its own license](docs/ENGINE-EULA.txt).
 droidsim, redroid, Lima and scrcpy aren't part of this repo; each has its own license.

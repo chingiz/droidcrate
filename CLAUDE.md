@@ -46,7 +46,10 @@ Learned while benchmarking:
 
 Native backend (2026-12-24):
 - `find_engine`: `DROIDCRATE_ENGINE`, then `../droidcrate-engine` next to a clone of droidcrate, then `~/.droidcrate/droidcrate-engine`. `rootfs.ready` in the engine's checkout says that Android's files are there and which ART is in them; `droidcrate up --native` (the engine's `scripts/setup.sh`) makes it from box `a1`, and brings everything up to date after a `git pull`.
-- The engine's repo has the rebuilt ART as `art/prebuilt/` (13 MB, `make -C art prebuilt`), so nobody needs the NDK. Two of those files are GPLv2 with the Classpath exception; see `art/prebuilt/NOTICE.md` before making that repo public.
+- The engine's repo has the rebuilt ART as `art/prebuilt/` (13 MB, `make -C art prebuilt`), so nobody needs the NDK. Two of those files are GPLv2 with the Classpath exception; their source has to go out with them (`openjdk-source/` in the download, made by `scripts/dist.sh`).
+- The engine is closed source since 2026-12-24 (user's decision): repo private, people get a compiled program under `EULA.txt` (copy: `docs/ENGINE-EULA.txt`; keep both the same): free for personal use, students and open source; 30 days at work, then paid. It is a release of the droidcrate repo, tag `engine-vX.Y.Z`. To release: the engine README's "Release" section, then `ENGINE_VERSION` and `ENGINE_SHA256` in `droidcrate`.
+- Engine 0.1.0 has no Apple signature (the user's Apple account was locked); the next version should: Developer ID of team XM463C4298 plus notarization, then set `ENGINE_TEAM`.
+- `engine_install` checks the checksum and, if `ENGINE_TEAM` is set, that this Apple team signed it, asks about the EULA (again only if its text changed) and keeps `rootfs/` on updates. With the engine's source next to a clone (or in STATE_DIR), nothing is downloaded and `setup.sh` builds it.
 - State: `~/.droidcrate/native/<instance>` (a folder), with `.log`, `.net` (the boot args; a change restarts Android, data kept) and `.window.pid` next to it. Android and the window run in sessions of their own (`setsid`), so Ctrl-C doesn't end them.
 - Two instance names can map to the same port (`instance_index`): native refuses to start then, because adb would silently reach the other Android.
 - adb stays connected while `network off --native` is on. Android's own address 10.0.2.2 and its localhost are the Mac's localhost; 10.0.2.3 is DNS, answered by the server the Mac uses at the moment.
@@ -76,6 +79,6 @@ Camera (2026-12-16, for bank-app KYC screens that must open the camera):
 
 Next steps:
 1. Try `droidcrate test` on a real project (sim + box split); `--only native` ran TestingDroidSim's tests (Gradle needs JAVA_HOME)
-2. Make the engine's repo public, if the user decides to
+2. The user should have a lawyer read the engine's EULA before selling licenses
 3. Maybe lower the VM to 3 GiB (the guest uses about 2 GB of 4); re-run `bench/bench.sh box all` to check
 4. Later: a GApps redroid image for GMS; possibly rewrite in Kotlin/Go if the bash grows too big
