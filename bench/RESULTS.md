@@ -1,6 +1,6 @@
-# droidcrate benchmark: sim vs box vs Android Emulator
+# droidcrate benchmark: sim vs box vs native vs Android Emulator
 
-Measured 2026-12-15/16 on the dev Mac with `bench/bench.sh`. Raw numbers are in `results/*.tsv` and logs in `results/logs/`.
+Measured 2026-12-15/16 on the dev Mac with `bench/bench.sh`; native on 2026-12-24 ([its own section](#native-backend) has the details). Raw numbers are in `results/*.tsv` and logs in `results/logs/`.
 
 | | sim (droidsim) | box (redroid in Lima) | emu (Android Emulator) |
 |---|---|---|---|
@@ -11,17 +11,18 @@ The host is an Apple M5 (10 cores) with 16 GB RAM, running macOS 27.2. Each back
 
 ## Headline
 
-| | sim | box | emu |
-|---|---|---|---|
-| Time to a usable device | **0.6 s** | 5.3–6.4 s (VM up), 15 s (VM cold) | 2.8–3.0 s (snapshot), 14 s (cold) |
-| RAM, idle (host footprint) | **0.33 GB** | 3.7 GB | 7.1 GB |
-| RAM, peak during the test suite | **0.40 GB** | 3.4 GB | 7.5 GB |
-| CPU, idle (% of one core) | **0.5 %** | 3.5 % | 13.9 % |
-| CPU spent on the 15-probe suite | **7 core-s** | 21 core-s | 190 core-s |
-| Limitation probes passed | 3 / 15 | 14 / 15 | **15 / 15** |
+| | sim | box | native (experimental) | emu |
+|---|---|---|---|---|
+| Time to a usable device | **0.6 s** | 5.3–6.4 s (VM up), 15 s (VM cold) | 5.5–5.9 s | 2.8–3.0 s (snapshot), 14 s (cold) |
+| RAM, idle (host footprint) | **0.33 GB** | 3.7 GB | 1.7 GB | 7.1 GB |
+| RAM, peak during the test suite | **0.40 GB** | 3.4 GB | 2.0 GB | 7.5 GB |
+| CPU, idle (% of one core) | **0.5 %** | 3.5 % | 1.2 % | 13.9 % |
+| CPU spent on the 15-probe suite | **7 core-s** | 21 core-s | 29 core-s | 190 core-s |
+| Limitation probes passed | 3 / 15 | 14 / 15 | 14 / 15 | **15 / 15** |
 
 - **sim** is by far the lightest: about 10x less RAM than box, about 20x less than the emulator. It is good for UI and logic tests that stay inside one app.
-- **box** passes everything droidsim can't, except GMS. Its camera is droidcrate's own HAL: a test pattern, preview and RGBA only (box re-run 2026-12-16). It uses about half the emulator's RAM, roughly 1/9 of its CPU under load, and has the fastest install, start and instrumentation times.
+- **box** passes everything droidsim can't, except GMS. Its camera is droidcrate's own HAL, which shows a test pattern (box re-run 2026-12-16). It uses about half the emulator's RAM, roughly 1/9 of its CPU under load, and has the fastest install, start and instrumentation times.
+- **native** passes the same 14 probes as box without a VM, with less than half its RAM. It spends about 40 % more CPU on the suite, and apps start a little slower.
 - **emu** is the only backend that passes everything, because it ships Google Play services and a virtual camera. It is also by far the heaviest. On a 16 GB Mac it uses almost half of RAM.
 
 ## Boot

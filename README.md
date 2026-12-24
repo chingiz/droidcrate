@@ -2,7 +2,8 @@
 
 <p align="center">
   <b>Run Android apps and tests on an Apple Silicon Mac, without the Android Emulator.</b><br>
-  One CLI, two backends: droidsim when it's enough, real Android in a container when it isn't.
+  One CLI: droidsim when it's enough, real Android in a container when it isn't.<br>
+  Experimental: the same real Android with no VM at all.
 </p>
 
 <p align="center">
@@ -16,7 +17,7 @@
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/benchmark-dark.svg">
-    <img alt="droidcrate vs the Android Emulator. RAM used on the Mac when idle: sim 0.33 GB, box 3.7 GB, emulator 7.1 GB. CPU to run a 15-test suite: sim 7, box 21, emulator 190 core-seconds. Time until adb works: sim 0.6 s, box 5.7 s with the VM running or 15.3 s with it stopped, emulator 2.8 s from a snapshot or 14.0 s cold. droidsim limits covered: sim 3 of 15, box 14 of 15, emulator 15 of 15." src="docs/benchmark-light.svg" width="920">
+    <img alt="droidcrate vs the Android Emulator. RAM used on the Mac when idle: sim 0.33 GB, native 1.7 GB, box 3.7 GB, emulator 7.1 GB. CPU to run a 15-test suite: sim 7, native 29, box 21, emulator 190 core-seconds. Time until adb works: sim 0.6 s, native 5.5 s, box 5.7 s with the VM running or 15.3 s with it stopped, emulator 2.8 s from a snapshot or 14.0 s cold. droidsim limits covered: sim 3 of 15, native 14 of 15, box 14 of 15, emulator 15 of 15." src="docs/benchmark-light.svg" width="920">
   </picture>
 </p>
 
@@ -30,20 +31,20 @@ droidcrate puts both behind one command and adds a second backend, the **box**: 
 The box has a real `system_server` and passes 14 of the 15 probes, using half the emulator's RAM and a ninth of its CPU.
 `droidcrate run` sends each APK to droidsim unless the APK needs real Android.
 
-A third backend, **native**, is experimental: the box's Android 15 without a VM ([see below](#native-real-android-without-a-vm-experimental)).
+A third backend, **native**, is experimental: the box's Android 15 as ordinary macOS processes, without a VM. It passes the same 14 probes with less than half the box's RAM. Its engine isn't public yet ([see below](#native-real-android-without-a-vm-experimental)).
 
-| | **sim**: droidsim (`android apksim`) | **box**: redroid in a Lima VM |
-|---|---|---|
-| What it is | Real framework on the host's ART, fake system services, one process | Full Android userspace in a container (real `system_server`) |
-| Android | 17 (API 37) | 15 (API 35) |
-| Ready in | ~0.6 s | ~6 s with the VM up, ~15 s from cold |
-| Memory on the Mac | ~0.3–0.4 GB | ~3.4–3.7 GB (VM capped at 4 GB) |
-| Permission dialogs, `pm revoke` | – | ✅ |
-| Deep links, cross-app UI Automator, lifecycle | – | ✅ |
-| WebView, `android:process`, tablet sizes | – | ✅ |
-| Mock location, network on/off | – | ✅ `droidcrate location`, `droidcrate network` |
-| Google Play services | – | with a GApps image ([see below](#google-play-services)) |
-| Camera | – | ✅ test-pattern back and front cameras; CameraX preview, analysis and photos work ([see below](#camera)) |
+| | **sim**: droidsim (`android apksim`) | **box**: redroid in a Lima VM | **native**: no VM (experimental) |
+|---|---|---|---|
+| What it is | Real framework on the host's ART, fake system services, one process | Full Android userspace in a container (real `system_server`) | The box's Android as macOS processes (real `system_server`) |
+| Android | 17 (API 37) | 15 (API 35) | 15 (API 35) |
+| Ready in | ~0.6 s | ~6 s with the VM up, ~15 s from cold | ~6 s |
+| Memory on the Mac | ~0.3–0.4 GB | ~3.4–3.7 GB (VM capped at 4 GB) | ~1.7–2.0 GB |
+| Permission dialogs, `pm revoke` | – | ✅ | ✅ |
+| Deep links, cross-app UI Automator, lifecycle | – | ✅ | ✅ |
+| WebView, `android:process`, tablet sizes | – | ✅ | ✅ |
+| Mock location, network on/off | – | ✅ `droidcrate location`, `droidcrate network` | ✅ the same commands with `--native` |
+| Google Play services | – | with a GApps image ([see below](#google-play-services)) | – |
+| Camera | – | ✅ test-pattern back and front cameras; CameraX preview, analysis and photos work ([see below](#camera)) | ✅ the same cameras; the same CameraX checks pass |
 
 ## Install
 
@@ -133,7 +134,7 @@ droidcrate test --annotation FQCN --native      # annotated tests on native inst
 | Measured 2026-12-24 (box: 2026-12-16) | box | native |
 |---|---|---|
 | Ready in | 5.7 s with the VM up, 15.3 s from cold | 5.5 s |
-| Memory on the Mac, idle | 3.7 GB | 1.2 GB ([how it's counted](bench/RESULTS.md#native-backend)) |
+| Memory on the Mac, idle | 3.7 GB | 1.7 GB; stopping it gives back 1.2 GB ([why they differ](bench/RESULTS.md#native-backend)) |
 | CPU idle (% of one core) | 3.5 % | 1.2 % |
 | Cold app start | 0.40 s | 0.46 s |
 | CPU for the 15-test suite | 21 core-s | 29 core-s |
@@ -160,47 +161,47 @@ Tests without the annotation run on droidsim, and annotated ones run on the box.
 
 ## Benchmarks
 
-Measured on an M5 MacBook Air (10 cores, 16 GB, macOS 27) with one backend running at a time, against the Android Emulator 37.3 running an API 37 Google Play image.
+Measured on an M5 MacBook Air (10 cores, 16 GB, macOS 27) with one backend running at a time, against the Android Emulator 37.3 running an API 37 Google Play image. Native was measured on 2026-12-24 with the box's VM still running, the rest on 2026-12-15 and 16.
 The full write-up is in [bench/RESULTS.md](bench/RESULTS.md), and the raw numbers are in [`bench/results/`](bench/results).
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/latency-dark.svg">
-  <img alt="Day-to-day latency, median seconds. adb install: sim 0.25, box 0.09, emulator 0.43. Cold app start: sim 0.53, box 0.40, emulator 0.87. One-test round trip: sim 0.49, box 0.40, emulator 0.58." src="docs/latency-light.svg" width="920">
+  <img alt="Day-to-day latency, median seconds. adb install: sim 0.25, native 0.05, box 0.09, emulator 0.43. Cold app start: sim 0.53, native 0.46, box 0.40, emulator 0.87. One-test round trip: sim 0.49, native 0.47, box 0.40, emulator 0.58." src="docs/latency-light.svg" width="920">
 </picture>
 
-| | sim | box | emulator |
-|---|---|---|---|
-| RAM on the Mac, idle and during tests | **0.3–0.4 GB** | 3.4–3.7 GB | 7.1–7.5 GB |
-| CPU idle (% of one core) | **0.5 %** | 3.5 % | 13.9 % |
-| CPU for the 15-test suite | **7 core-s** | 21 core-s | 190 core-s |
-| Ready in, warm / cold | **0.6 s** | 5.7 / 15.3 s | 2.8 / 14.0 s |
-| Disk | 0.6 GB | 5.2 GB | 10 GB |
+| | sim | box | native (experimental) | emulator |
+|---|---|---|---|---|
+| RAM on the Mac, idle and during tests | **0.3–0.4 GB** | 3.4–3.7 GB | 1.7–2.0 GB | 7.1–7.5 GB |
+| CPU idle (% of one core) | **0.5 %** | 3.5 % | 1.2 % | 13.9 % |
+| CPU for the 15-test suite | **7 core-s** | 21 core-s | 29 core-s | 190 core-s |
+| Ready in, warm / cold | **0.6 s** | 5.7 / 15.3 s | 5.5 s | 2.8 / 14.0 s |
+| Disk | 0.6 GB | 5.2 GB | 2.7 GB | 10 GB |
 
 ### What each backend can do
 
 The probes are instrumentation tests for the items in droidsim's ["when not to use it"](https://gist.github.com/tajchert/ccc05e87d94c3ab19b3e986afd504d0a#4-when-not-to-use-it) list.
 Their sources are in [`bench/probes/`](bench/probes).
 
-| Probe | sim | box | emulator |
-|---|:-:|:-:|:-:|
-| Instrumentation runs | ✅ | ✅ | ✅ |
-| Compose `performClick()` (Espresso ≥ 3.6) | ✅ | ✅ | ✅ |
-| Deep link with `-p <package>` | ✅ | ✅ | ✅ |
-| Implicit deep link | ❌ | ✅ | ✅ |
-| WebView inside a test | ❌ | ✅ | ✅ |
-| UI Automator across apps | ❌ | ✅ | ✅ |
-| `android:process=":remote"` service | ❌ | ✅ | ✅ |
-| Mock location reaches the app | ❌ | ✅ | ✅ |
-| Activity stops when you go HOME | ❌ | ✅ | ✅ |
-| App sees the network drop | ❌ | ✅ | ✅ |
-| `pm revoke` takes effect | ❌ | ✅ | ✅ |
-| Runtime permission dialog | ❌ | ✅ | ✅ |
-| Tablet size via `wm size` / `wm density` | ❌ | ✅ | ✅ |
-| Google Play services | ❌ | ❌ | ✅ |
-| Camera (box: test pattern) | ❌ | ✅ | ✅ |
-| **Passed** | **3** | **14** | **15** |
+| Probe | sim | box | native | emulator |
+|---|:-:|:-:|:-:|:-:|
+| Instrumentation runs | ✅ | ✅ | ✅ | ✅ |
+| Compose `performClick()` (Espresso ≥ 3.6) | ✅ | ✅ | ✅ | ✅ |
+| Deep link with `-p <package>` | ✅ | ✅ | ✅ | ✅ |
+| Implicit deep link | ❌ | ✅ | ✅ | ✅ |
+| WebView inside a test | ❌ | ✅ | ✅ | ✅ |
+| UI Automator across apps | ❌ | ✅ | ✅ | ✅ |
+| `android:process=":remote"` service | ❌ | ✅ | ✅ | ✅ |
+| Mock location reaches the app | ❌ | ✅ | ✅ | ✅ |
+| Activity stops when you go HOME | ❌ | ✅ | ✅ | ✅ |
+| App sees the network drop | ❌ | ✅ | ✅ | ✅ |
+| `pm revoke` takes effect | ❌ | ✅ | ✅ | ✅ |
+| Runtime permission dialog | ❌ | ✅ | ✅ | ✅ |
+| Tablet size via `wm size` / `wm density` | ❌ | ✅ | ✅ | ✅ |
+| Google Play services | ❌ | ❌ | ❌ | ✅ |
+| Camera (box and native: test pattern) | ❌ | ✅ | ✅ | ✅ |
+| **Passed** | **3** | **14** | **14** | **15** |
 
-Reproduce with `bench/bench.sh sim|box|emu all`, then `python3 bench/charts.py` to redraw the charts.
+Reproduce with `bench/bench.sh sim|box|native|emu all`, then `python3 bench/charts.py` to redraw the charts.
 
 ## Configuration
 

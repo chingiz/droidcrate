@@ -4,7 +4,7 @@
     python3 bench/charts.py          # writes docs/benchmark-{light,dark}.svg and docs/latency-{light,dark}.svg
 
 Static SVGs for GitHub, which renders them as images (no scripts, so no hover). The numbers are
-also in the README tables and in bench/RESULTS.md. Emphasis colouring: droidcrate's two backends
+also in the README tables and in bench/RESULTS.md. Emphasis colouring: droidcrate's three backends
 in the accent blue, the Android Emulator (the baseline) in gray. Every bar is labelled at its tip,
 so there are no axis ticks. Light and dark variants are served with <picture>.
 """
@@ -26,7 +26,8 @@ THEMES = {
                  ours_track="#1c2c42", base_track="#262a30"),
 }
 FONT = "-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif"
-NAMES = {"sim": "droidcrate sim", "box": "droidcrate box", "emu": "Android Emulator"}
+NAMES = {"sim": "droidcrate sim", "native": "droidcrate native", "box": "droidcrate box", "emu": "Android Emulator"}
+ORDER = ("sim", "native", "box", "emu")
 
 
 def rows(name):
@@ -119,21 +120,22 @@ def main():
     cw = (W - gap) / 2
 
     a, ha = panel(0, 0, cw, "RAM used on the Mac", "idle, GB · lower is better",
-                  [(NAMES[b], p(b, "idle_mem_footprint_mb") / 1000, b != "emu") for b in ("sim", "box", "emu")],
+                  [(NAMES[b], p(b, "idle_mem_footprint_mb") / 1000, b != "emu") for b in ORDER],
                   lambda v: f"{v:.2f}" if v < 1 else f"{v:.1f}")
     b, hb = panel(cw + gap, 0, cw, "CPU to run the 15-test suite", "core-seconds · lower is better",
-                  [(NAMES[k], p(k, "test_suite_cpu_core_seconds"), k != "emu") for k in ("sim", "box", "emu")],
+                  [(NAMES[k], p(k, "test_suite_cpu_core_seconds"), k != "emu") for k in ORDER],
                   lambda v: f"{v:.0f}")
     y2 = max(ha, hb) + 40
     c, hc = panel(0, y2, cw, "Time until adb works", "seconds · lower is better",
                   [("sim", bt("sim", "adbd start (warm instance)"), True),
+                   ("native", bt("native", "start, existing instance"), True),
                    ("box, VM running", bt("box", "container start, existing /data (VM up)"), True),
                    ("box, VM stopped", bt("box", "VM cold start to Android (VM + container)"), True),
                    ("emulator, snapshot", bt("emu", "quick boot (snapshot)"), False),
                    ("emulator, cold boot", bt("emu", "cold boot (-no-snapshot-load)"), False)],
                   lambda v: f"{v:.1f}")
     e, he = panel(cw + gap, y2, cw, "droidsim limits covered", "probes passed, of 15 · higher is better",
-                  [(NAMES[k], passed[k], k != "emu") for k in ("sim", "box", "emu")],
+                  [(NAMES[k], passed[k], k != "emu") for k in ORDER],
                   lambda v: f"{v:.0f} / 15", vmax=15, track=True)
     write("benchmark", W, int(y2 + max(hc, he) + 4), a + b + c + e,
           "droidcrate vs the Android Emulator: RAM, CPU, start time and droidsim limits covered")
@@ -145,7 +147,7 @@ def main():
                                       ("Cold app start", "app_start_wall_s"),
                                       ("One-test round trip", "instrument_roundtrip_s")]):
         part, h = panel(i * (cw3 + gap3), 0, cw3, title, "seconds, median · lower is better",
-                        [(k if k != "emu" else "emulator", p(k, key), k != "emu") for k in ("sim", "box", "emu")],
+                        [(k if k != "emu" else "emulator", p(k, key), k != "emu") for k in ORDER],
                         lambda v: f"{v:.2f}", label_w=78)
         parts += part
         hmax = max(hmax, h)

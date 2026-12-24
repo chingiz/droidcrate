@@ -50,6 +50,8 @@ Native backend (2026-12-24):
 - State: `~/.droidcrate/native/<instance>` (a folder), with `.log`, `.net` (the boot args; a change restarts Android, data kept) and `.window.pid` next to it. Android and the window run in sessions of their own (`setsid`), so Ctrl-C doesn't end them.
 - Two instance names can map to the same port (`instance_index`): native refuses to start then, because adb would silently reach the other Android.
 - adb stays connected while `network off --native` is on. Android's own address 10.0.2.2 and its localhost are the Mac's localhost; 10.0.2.3 is DNS, answered by the server the Mac uses at the moment.
+- `/odm` in the engine's `rootfs/` must be a link to `/vendor/odm`: libhardware finds droidcrate's gralloc there, and without it the cameras are listed but every CameraX stream fails (the `camera` probe only checks that one exists). Fixed 2026-12-24; CameraX preview, analysis and photos checked on both cameras.
+- The README charts and tables use the summed footprint for native (1.7 GB), as for the other backends.
 - Memory: `footprint` over its ~80 processes counts pages shared with the zygote more than once; `idle_mem_given_back_mb` in the benchmark is what the Mac gets back on stop.
 - box and native share `wait_booted`, `show_secure_screens`, `launch_app` and `proxy_args`; `leading_flags` parses `--instance N --sim|--box|--native` for the small commands.
 
