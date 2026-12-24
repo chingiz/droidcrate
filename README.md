@@ -30,6 +30,8 @@ droidcrate puts both behind one command and adds a second backend, the **box**: 
 The box has a real `system_server` and passes 14 of the 15 probes, using half the emulator's RAM and a ninth of its CPU.
 `droidcrate run` sends each APK to droidsim unless the APK needs real Android.
 
+A third backend, **native**, is experimental: the box's Android 15 without a VM ([see below](#native-real-android-without-a-vm-experimental)).
+
 | | **sim**: droidsim (`android apksim`) | **box**: redroid in a Lima VM |
 |---|---|---|
 | What it is | Real framework on the host's ART, fake system services, one process | Full Android userspace in a container (real `system_server`) |
@@ -88,6 +90,7 @@ droidcrate run app.apk --headless --timeout 15  # CI launch check: exit 124 = st
 
 droidcrate serial box                           # prints 127.0.0.1:56xx for adb / Android Studio
 droidcrate window                               # reopen the window on a running box (scrcpy)
+droidcrate stop a1                              # stop one instance; its data is kept
 droidcrate screenshot out.png
 droidcrate input tap 500 900
 droidcrate location 52.2297 21.0122             # mock GPS fix (only foreground apps receive it)
@@ -112,6 +115,36 @@ flowchart LR
 ```
 
 The manifest check uses `aapt2` from the Android SDK's build-tools, if it's installed. Without it, everything goes to sim unless you pass `--needs` or `--box`.
+
+## Native: real Android without a VM (experimental)
+
+`--native` runs the same Android 15 as the box, with its real `system_server`, as ordinary macOS processes. There is no VM and no emulator: a separate program, droidcrate-engine, answers Android's Linux system calls on macOS and shows the screen in its own window, so scrcpy isn't needed either.
+
+**The engine isn't public yet**, so for now this backend only works for people with access to its source, which goes into `~/.droidcrate/droidcrate-engine`.
+
+```bash
+droidcrate up --native                          # builds the engine, copies Android's files out of the box (2 GB)
+droidcrate run app.apk --native                 # own window; --headless, --timeout, --profile, --fresh work as on the box
+droidcrate serial native                        # prints 127.0.0.1:56xx for adb / Android Studio
+droidcrate screenshot --native out.png          # also input, logcat, location, window, network, netcheck, logs, stop
+droidcrate test --annotation FQCN --native      # annotated tests on native instead of the box
+```
+
+| Measured 2026-12-24 (box: 2026-12-16) | box | native |
+|---|---|---|
+| Ready in | 5.7 s with the VM up, 15.3 s from cold | 5.5 s |
+| Memory on the Mac, idle | 3.7 GB | 1.2 GB ([how it's counted](bench/RESULTS.md#native-backend)) |
+| CPU idle (% of one core) | 3.5 % | 1.2 % |
+| Cold app start | 0.40 s | 0.46 s |
+| CPU for the 15-test suite | 21 core-s | 29 core-s |
+| Disk | 5.2 GB | 2.7 GB |
+| Probes passed, of 15 | 14 | 14 (the same ones) |
+
+- `run` never picks native by itself; you ask for it with `--native`.
+- Android's `localhost` is your Mac's `localhost`, and so is `10.0.2.2`, as on the emulator.
+- Its internet is the Mac's own, and names are looked up at the first DNS server in the Mac's `/etc/resolv.conf`. `DROIDCRATE_DNS` and `DROIDCRATE_PROXY` work as on the box. It hasn't been tried on a corporate VPN yet.
+- Like the box, it has no Play services and renders in software. Video playback, which is black on the box, hasn't been tried. An app that checks its own code in memory can also notice that the engine changed it.
+- Instances live in `~/.droidcrate/native/`, and about 400 MB of prepared code in `~/Library/Caches/droidcrate-engine`.
 
 ## Split your instrumented tests
 
@@ -183,6 +216,8 @@ Reproduce with `bench/bench.sh sim|box|emu all`, then `python3 bench/charts.py` 
 | `DROIDCRATE_PROXY` | none; `host:port` for Android's HTTP proxy (`127.0.0.1` means the Mac) |
 | `DROIDCRATE_PROXY_PAC` | none; a PAC URL instead of `DROIDCRATE_PROXY` |
 | `DROIDCRATE_PROXY_EXCLUDE` | none; comma-separated hosts that skip the proxy |
+| `DROIDCRATE_ENGINE` | none; the path of droidcrate-engine's program, for `--native` |
+| `DROIDCRATE_NATIVE_BASE_PORT` | `5650`; native instances use this port and the 19 after it |
 
 To change the VM's CPUs or memory, edit [`lima/droidcrate.yaml`](lima/droidcrate.yaml) before `droidcrate up`.
 
@@ -224,8 +259,8 @@ You also need to sign in with a Google account inside it. This part is the least
 
 ## Known limits
 
-- **Verified:** on an M-series Mac (macOS 27, Lima 2.3, scrcpy 5.1): `doctor`, `up`, `serial box|sim`, `run --box` with a window, `--headless --timeout`, `location` and `network`.
-- **Not run yet:** `droidcrate test` and `run --sim`.
+- **Verified:** on an M-series Mac (macOS 27, Lima 2.3, scrcpy 5.1): `doctor`, `up`, `serial box|sim`, `run --box` with a window, `run --sim --headless`, `--headless --timeout`, `location` and `network`, and the same commands with `--native`.
+- **Not run yet:** `droidcrate test` with a sim and box split. `test --only native` ran a project's tests through Gradle.
 - **No GPU passthrough.** Rendering is software (`redroid_gpu_mode=guest`): fine for tests, too slow for games.
 - **Video playback in apps shows black** on the box (stock redroid too): the software decoder can't map its output buffers. Recording the screen works.
 - **The camera is a test pattern**, not your webcam: preview, YUV frames and JPEG photos work, but a step that needs a real face or document won't pass. See [Camera](#camera).
@@ -243,6 +278,7 @@ droidcrate down && limactl delete droidcrate        # the VM and everything in i
 brew uninstall droidcrate                           # if installed with Homebrew
 rm -f "$(brew --prefix)/bin/droidcrate"             # if installed with install.sh
 rm -rf ~/.droidcrate
+rm -rf ~/Library/Caches/droidcrate-engine           # if you used --native
 ```
 
 ## Credits

@@ -114,12 +114,36 @@ These are the gist's "when not to use it" items, as instrumentation tests in Tes
 - New `droidcrate network off|on [--instance N]` toggles `eth0` inside the container and reconnects adb afterwards. redroid uses Ethernet, so `svc wifi` / `svc data` do nothing there.
 - `droidcrate screenshot|input|logcat|location` run `adb connect` first. Gradle and the Android CLI sometimes restart the adb server, which drops the connection.
 
+## Native backend
+
+Measured 2026-12-24 on the same Mac with the same script and app, through `droidcrate serial native`. The box's VM was running next to it. The box's numbers are the ones above, from 2026-12-16.
+
+| | box | native |
+|---|---|---|
+| Start, new instance | 5.8 / 6.5 s (VM up) | 5.5 / 5.8 / 5.8 s |
+| Start, existing instance | 5.3 / 5.7 / 6.4 s (VM up), 15 s (VM cold) | 5.5 / 5.5 / 5.9 s |
+| CPU spent on a start | 10–15 core-s | 12–14 core-s |
+| `adb install` fresh | 0.09 s | 0.05 s |
+| `adb install -r` while the app runs | 0.12 s | 0.08 s |
+| Cold activity start, wall / `TotalTime` | 0.40 s / 351 ms | 0.46 s / 391 ms |
+| `am instrument` round trip | 0.40 s | 0.47 s |
+| CPU, idle (% of one core) | 3.5 % | 1.2 % |
+| Memory, idle: given back when it stops | not measured | 1174 MB |
+| Memory, idle: summed footprint | 3745 MB | 1698 MB in about 80 processes |
+| Summed footprint during the suite, avg / peak | 3258 / 3384 MB | 1778 / 2022 MB |
+| 15-probe suite, wall / CPU | 43 s / 21 core-s | 43 s / 29 core-s |
+| Disk | 5150 MB VM disk, 49 MB per instance | 2109 MB Android's files, 411 MB prepared code, 142 MB per instance |
+| **Probes passed** | **14** | **14** (all but `gms`, as on the box) |
+
+Memory needs two numbers here. macOS counts a page that several processes share once for each of them in some cases, so the summed footprint is too high for native. The first number is how much less memory the whole Mac uses once Android has stopped; other programs move it by some tens of MB. The box is one VM process, so its footprint has no such problem.
+
 ## Reproduce
 
 ```bash
 (cd ~/AndroidStudioProjects/TestingDroidSim && ./gradlew :app:assembleDebug :app:assembleDebugAndroidTest)
 bench/bench.sh sim all     # with box and the emulator stopped
 bench/bench.sh box all     # with sim and the emulator stopped
+bench/bench.sh native all  # with sim, box and the emulator stopped; uses an instance of its own, `bench`
 bench/bench.sh emu all     # with sim and box stopped (`droidcrate down`)
 ```
 

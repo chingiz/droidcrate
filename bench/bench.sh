@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# bench/bench.sh <sim|box|emu> [boot|perf|limits|all]
+# bench/bench.sh <sim|box|native|emu> [boot|perf|limits|all]
 #
 # Benchmarks one backend and runs the droidsim-limitation probes on it.
 #   boot    time from command to a usable adb serial (several variants per backend)
@@ -27,7 +27,7 @@ OUT="${BENCH_OUT:-$HERE/results}"; LOGS="$OUT/logs"
 mkdir -p "$LOGS"
 
 backend="${1:-}"; what="${2:-all}"
-case "$backend" in sim|box|emu) ;; *) echo "usage: bench.sh sim|box|emu [boot|perf|limits|all]" >&2; exit 2 ;; esac
+case "$backend" in sim|box|native|emu) ;; *) echo "usage: bench.sh sim|box|native|emu [boot|perf|limits|all]" >&2; exit 2 ;; esac
 [[ -f "$APK" && -f "$TEST_APK" ]] || { echo "build first: (cd $PROJECT && ./gradlew :app:assembleDebug :app:assembleDebugAndroidTest)" >&2; exit 2; }
 
 # ---------- helpers ----------
@@ -47,6 +47,10 @@ cpu_seconds() {   # summed CPU time of the given pids
 }
 footprint_mb() {  # summed phys_footprint (what Activity Monitor calls Memory), in MB
   local p total=0 kb
+  if [[ "$backend" == native ]]; then   # some 80 processes: ask once, which also counts part of what they share only once
+    footprint "$@" 2>/dev/null | awk '/^Summary Footprint:/ { v = $3; if ($4 == "GB") v *= 1024; print int(v); f = 1 } END { if (!f) print 0 }'
+    return
+  fi
   for p in "$@"; do
     kb="$(footprint -p "$p" 2>/dev/null | awk '/phys_footprint:/ { v = $2; u = $3
           if (u == "GB") v *= 1048576; else if (u == "MB") v *= 1024; else if (u == "B") v /= 1024; print int(v); exit }')"
@@ -176,6 +180,44 @@ box_boot() {
   done
 }
 
+# ---------- native (droidcrate-engine, no VM, through droidcrate) ----------
+# An instance of its own, so that starting it afresh deletes nobody's data.
+NATIVE=bench NATIVE_DIR="${DROIDCRATE_STATE:-$HOME/.droidcrate}/native/bench"
+native_start()    { "$DROIDCRATE" serial native --instance "$NATIVE"; }
+native_stop()     { "$DROIDCRATE" stop "$NATIVE" --native; }
+native_pids()     { ps -axo pid=,args= | awk -v r="$NATIVE_DIR/run" 'index($0, r) && !/awk/ && !/ window / { print $1 }'; }
+native_location() { "$DROIDCRATE" location --native --instance "$NATIVE" 52.2297 21.0122 >/dev/null; }
+native_kill_app() { sh_ am force-stop "$PKG" >/dev/null 2>&1; }
+native_net()      { if [[ "$1" == enable ]]; then "$DROIDCRATE" network on --native --instance "$NATIVE"; else "$DROIDCRATE" network off --native --instance "$NATIVE"; fi; }
+mac_used_mb() {   # memory in use on the whole Mac, average of 3 s
+  local i; for i in 1 2 3; do vm_stat; sleep 1; done | awk '
+    /Anonymous pages/ { n += $3 } /stored in compressor/ { n += $5 } /wired down/ { n += $4 } END { printf "%d", n / 3 * 16384 / 1048576 }'
+}
+native_disk() {
+  local home; home="$(cd "$(dirname "$("$DROIDCRATE" status | awk '/^engine:/ { print $2 }')")/.." && pwd)"
+  perf_row disk_runtime_mb "$(du -sm "$home/rootfs" | cut -f1)"
+  perf_row disk_code_cache_mb "$(du -sm "$HOME/Library/Caches/droidcrate-engine" | cut -f1)"
+  perf_row disk_instance_mb "$(du -sm "$NATIVE_DIR" | cut -f1)"
+  # Apple's footprint counts a page once for every process that shares it. What Android really takes is what the
+  # Mac gets back when it stops. Other programs move this by some tens of MB, so leave the Mac alone meanwhile.
+  local u; u="$(mac_used_mb)"; native_stop; sleep 3
+  perf_row idle_mem_given_back_mb "$(( u - $(mac_used_mb) ))"
+  SERIAL="$(native_start 2>/dev/null)"
+}
+native_boot() {
+  local i t
+  for (( i = 1; i <= RUNS; i++ )); do
+    native_stop; rm -rf "$NATIVE_DIR"
+    t="$(now)"; SERIAL="$(native_start 2>/dev/null)" || { note "start failed"; return 1; }
+    boot_row "start, new instance" "$(since "$t")" "$(pids_cpu)"
+  done
+  for (( i = 1; i <= RUNS; i++ )); do
+    native_stop
+    t="$(now)"; SERIAL="$(native_start 2>/dev/null)" || { note "start failed"; return 1; }
+    boot_row "start, existing instance" "$(since "$t")" "$(pids_cpu)"
+  done
+}
+
 # ---------- emu (Android Studio emulator, headless) ----------
 EMU_SERIAL="emulator-$EMU_PORT"
 emu_start() {   # emu_start [extra emulator flags]
@@ -220,6 +262,7 @@ ensure_up() {
   case "$backend" in
     sim) SERIAL="$(sim_start)" ;;
     box) SERIAL="$(box_start 2>/dev/null)" ;;
+    native) SERIAL="$(native_start 2>/dev/null)" ;;
     emu) if adb -s "$EMU_SERIAL" get-state >/dev/null 2>&1; then SERIAL="$EMU_SERIAL"; else SERIAL="$(emu_start)"; fi ;;
   esac
   [[ -n "${SERIAL:-}" ]] || { note "device did not come up"; exit 1; }

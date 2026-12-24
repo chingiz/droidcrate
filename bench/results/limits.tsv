@@ -43,3 +43,18 @@ box	offline_toggle	PASS	0.42
 box	permission_revoke	PASS	0.42	
 box	permission_dialog	PASS	2.42	
 box	tablet_size	PASS	0.42	
+native	sanity	PASS	0.66	
+native	gms	FAIL	0.48	java.lang.AssertionError: com.google.android.gms is not installed
+native	compose_click	PASS	1.61	
+native	webview_in_test	PASS	1.10	
+native	uiautomator_cross_pkg	PASS	2.07	
+native	multiprocess	PASS	0.65	
+native	camera	PASS	0.62	
+native	mock_location	PASS	5.87	
+native	lifecycle_stop	PASS	1.26	
+native	deep_link	PASS	0.48	
+native	deep_link_with_pkg	PASS	0.48	
+native	offline_toggle	PASS	0.54	
+native	permission_revoke	PASS	0.62	
+native	permission_dialog	PASS	2.32	
+native	tablet_size	PASS	0.54	

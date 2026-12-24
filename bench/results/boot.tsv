@@ -17,3 +17,9 @@ emu	cold boot (-no-snapshot-load)	13.55	45.45
 emu	quick boot (snapshot)	2.83	2.85
 emu	quick boot (snapshot)	3.01	4.03
 emu	quick boot (snapshot)	2.77	2.74
+native	start, new instance	5.77	12.70
+native	start, new instance	5.80	13.87
+native	start, new instance	5.47	12.21
+native	start, existing instance	5.48	12.21
+native	start, existing instance	5.85	13.08
+native	start, existing instance	5.51	12.73
