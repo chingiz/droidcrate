@@ -91,7 +91,7 @@ main() {
   echo
   echo "${G}${B}droidcrate $(droidcrate version) is installed.${N}"
   [[ $up -eq 1 ]] \
-    || echo "  droidcrate up            # get or update real Android for the native backend (the first time: 694 MB)"
+    || echo "  droidcrate up            # start real Android in a window, or update it (the first time: a 694 MB download)"
   echo "  droidcrate run app.apk   # run an APK (add --native for real Android, --sim for droidsim)"
   echo "  droidcrate help          # everything else"
 }

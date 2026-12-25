@@ -20,7 +20,7 @@ class Droidcrate < Formula
       droidcrate also needs adb and the Android CLI (droidsim), which ship as casks:
         brew install --cask android-platform-tools android-cli
 
-      Then check the setup and get Android for the native backend (a 694 MB download, once):
+      Then check the setup and start native Android (the first time: a 694 MB download):
         droidcrate doctor
         droidcrate up
     EOS

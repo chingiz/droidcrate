@@ -10,14 +10,14 @@
   <img alt="macOS on Apple Silicon" src="https://img.shields.io/badge/macOS-Apple%20Silicon-111?logo=apple&logoColor=white">
   <img alt="No virtual machine" src="https://img.shields.io/badge/virtual%20machine-none-257de0">
   <img alt="Android 15" src="https://img.shields.io/badge/Android-15-3ddc84?logo=android&logoColor=white">
-  <img alt="Version 0.2.0, experimental" src="https://img.shields.io/badge/version-0.2.0%20experimental-e8912d">
+  <img alt="Version 0.2.1, experimental" src="https://img.shields.io/badge/version-0.2.1%20experimental-e8912d">
   <a href="#license"><img alt="License: Apache 2.0, engine free for personal use" src="https://img.shields.io/badge/license-Apache%202.0%20%2B%20personal%20use%20engine-d22128"></a>
 </p>
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/chingiz/droidcrate/main/install.sh | bash
-droidcrate up                      # once: gets Android, a 694 MB download
-droidcrate run app.apk --native    # your app, in its own Mac window
+droidcrate up                      # starts Android in its own Mac window; the first time it downloads it (694 MB)
+droidcrate run app.apk --native    # installs and opens your app
 ```
 
 <p align="center">
@@ -59,7 +59,7 @@ Native is real Android. **Sim** is [droidsim](https://developer.android.com/tool
 | Deep links, cross-app UI Automator, lifecycle | ✅ | – |
 | WebView, `android:process`, tablet sizes | ✅ | – |
 | Mock location, network on/off | ✅ | – |
-| Camera | ✅ test-pattern back and front cameras; CameraX preview, analysis and photos work ([see below](#camera)) | – |
+| Camera | ✅ back and front: a test picture, or your Mac's camera; photos and video ([see below](#camera)) | – |
 | Google Play services | – | – |
 | Name in Android Studio | droidcrate native | droidsim (set by Google's tool) |
 
@@ -91,30 +91,34 @@ ln -s "$PWD/droidcrate" "$(brew --prefix)/bin/droidcrate"
 brew install --cask android-platform-tools android-cli
 ```
 
-Then set up native, once:
+Then start native:
 
 ```bash
 droidcrate up
 ```
 
-This downloads the engine (5 MB) and Android 15 (694 MB from Docker Hub, as published by [redroid](https://github.com/remote-android/redroid-doc); it needs no Docker), and prepares them, which takes about 10 seconds. An interrupted download continues when you run it again. Afterwards it takes 2.7 GB on disk.
+The first time, this downloads the engine (5 MB) and Android 15 (694 MB from Docker Hub, as published by [redroid](https://github.com/remote-android/redroid-doc); it needs no Docker), and prepares them, which takes about 10 seconds. An interrupted download continues when you run it again. Afterwards it takes 2.7 GB on disk.
+
+Then Android starts and its window opens. From then on, `droidcrate up` is the way to start it: that takes a few seconds. Closing the window leaves Android running, until `droidcrate stop`.
 
 Sim needs no setup.
 
 ### Updating from 0.1
 
-After you update droidcrate, run `droidcrate up` again. It updates the engine and keeps your native instances.
+After you update droidcrate, run `droidcrate up` again. It updates the engine, restarts Android with it, and keeps your apps and data.
 
-Version 0.2.0 dropped the third backend, `box`, and its Linux VM, because native runs the same Android without one. If you used it, remove the VM, which also deletes the apps and data inside it:
+Version 0.2.0 dropped the third backend, `box`, and its Linux VM, because native runs the same Android without one. If that VM is still on your Mac, `droidcrate up` asks whether to delete it, with the apps and data inside it. It also clears Lima's download cache, unless you have other Lima VMs. Nothing is deleted without a yes.
+
+droidcrate doesn't need Lima and scrcpy any more either. If you don't use them for anything else:
 
 ```bash
-limactl delete -f droidcrate
-brew uninstall lima scrcpy     # if you don't use them for anything else
+brew uninstall lima scrcpy
 ```
 
 ## Use
 
 ```bash
+droidcrate up                                      # starts Android and opens its window; --headless: no window
 droidcrate run app.apk --native                    # installs and opens the app in its own Mac window
 droidcrate run app.apk --native --profile tablet   # phone | phone-small | tablet | foldable | tv
 droidcrate run app.apk --native --headless --timeout 15   # CI launch check: exit 124 = still running = pass
@@ -125,6 +129,7 @@ droidcrate window                                  # reopen the window
 droidcrate screenshot out.png
 droidcrate input tap 500 900
 droidcrate location 52.2297 21.0122                # mock GPS fix (only foreground apps receive it)
+droidcrate camera on                               # apps see what your Mac's camera sees; `camera off` ends it
 droidcrate network off                             # take it offline; `network on` brings it back
 droidcrate netcheck                                # no internet? shows where it stops
 droidcrate stop                                    # its data is kept
@@ -156,7 +161,8 @@ The manifest check uses `aapt2` from the Android SDK's build-tools, if it's inst
 ## More about native
 
 - Android's `localhost` is your Mac's `localhost`, and so is `10.0.2.2`, as on the emulator.
-- It renders in software. Video playback hasn't been tried. An app that checks its own code in memory can notice that the engine changed it.
+- It renders in software. An app that checks its own code in memory can notice that the engine changed it.
+- Shared storage (`/sdcard`) works with `adb push`, the file picker and the gallery. Every app can see and change all files there, which a phone wouldn't allow.
 - Instances live in `~/.droidcrate/native/`, and about 400 MB of prepared code in `~/Library/Caches/droidcrate-engine`.
 - The engine isn't signed by Apple yet. `droidcrate up` checks the download's checksum instead. If you download the engine with a browser, macOS warns about it, and Macs managed by a company may refuse to run it.
 - To build the engine yourself, clone [droidcrate-engine](https://github.com/chingiz/droidcrate-engine) next to your clone of droidcrate; `droidcrate up` then builds and uses that one.
@@ -212,7 +218,7 @@ Their sources are in [`bench/probes/`](bench/probes).
 | Runtime permission dialog | ✅ | ❌ | ✅ |
 | Tablet size via `wm size` / `wm density` | ✅ | ❌ | ✅ |
 | Google Play services | ❌ | ❌ | ✅ |
-| Camera (native: test pattern) | ✅ | ❌ | ✅ |
+| Camera | ✅ | ❌ | ✅ |
 | **Passed** | **14** | **3** | **15** |
 
 Reproduce with `bench/bench.sh sim|native|emu all`, then `python3 bench/charts.py` to redraw the charts.
@@ -248,13 +254,23 @@ When these settings change, Android restarts with them on its next start; its da
 
 ## Camera
 
-Native has a back and a front camera that show a test pattern (a face-sized oval and a moving bar).
+Native has a back and a front camera. They show a test picture, the word "droidcrate" with a moving line, until you switch on your Mac's camera:
 
-Apps get the streams a phone camera offers: preview, YUV frames and JPEG photos, up to three streams plus a photo at once. CameraX `Preview`, `ImageAnalysis` and `ImageCapture` bind together, so the camera screen of an identity check (KYC) opens, receives frames and takes its photo.
+```bash
+droidcrate camera on       # apps see what the Mac's camera sees
+droidcrate camera          # on or off?
+droidcrate camera off      # back to the test picture
+```
+
+This works while an app is open. The first time, macOS asks whether "droidcrate" may use the camera. The Mac's camera only runs while an Android app uses the camera, so its green light goes off when you leave the app. The setting is kept for each instance (`--instance N`), also when Android restarts.
+
+Apps get the streams a phone camera offers: preview, YUV frames and JPEG photos, up to three streams plus a photo at once. Android's camera app takes photos and records videos. CameraX `Preview`, `ImageAnalysis` and `ImageCapture` bind together, so the camera screen of an identity check (KYC) opens, receives frames and takes its photo.
 
 What it doesn't do:
 
-- It shows a test pattern, not your Mac's webcam. A step that needs a real face or document (face detection, liveness, card scanning) won't pass.
+- Focus, zoom, flash and exposure don't change anything.
+- A phone that is held upright sees the middle of the Mac's wide picture. Both cameras show the same one.
+- macOS may ask for the camera again after an update, because the engine isn't signed by Apple yet.
 - Bank apps often refuse rooted or debuggable devices and check Play Integrity. Native passes neither, camera or not.
 
 ## Known limits
