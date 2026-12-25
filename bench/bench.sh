@@ -22,6 +22,7 @@ PROBE="$PKG.LimitsProbeTest"
 SDK="${ANDROID_HOME:-$HOME/Library/Android/sdk}"
 AVD="${AVD:-Medium_Phone_API_37.0}"
 EMU_PORT=5570
+STATE="${DROIDCRATE_STATE:-$HOME/.droidcrate}"
 RUNS="${RUNS:-3}"
 OUT="${BENCH_OUT:-$HERE/results}"; LOGS="$OUT/logs"
 mkdir -p "$LOGS"
@@ -107,7 +108,7 @@ wait_prop() {   # wait_prop serial prop value timeout
 # ---------- sim (droidsim through droidcrate) ----------
 sim_start() { "$DROIDCRATE" serial sim; }
 sim_stop()  {
-  local pidfile="$HOME/.droidcrate/sim-a1.pid"
+  local pidfile="$STATE/sim-a1.pid"
   adb disconnect 127.0.0.1:5597 >/dev/null 2>&1
   if [[ -f "$pidfile" ]]; then
     local pids; pids="$(tree "$(cat "$pidfile")" | tr '\n' ' ')"
@@ -116,7 +117,7 @@ sim_stop()  {
   fi
   sleep 1
 }
-sim_pids()     { tree "$(cat "$HOME/.droidcrate/sim-a1.pid")"; }
+sim_pids()     { tree "$(cat "$STATE/sim-a1.pid")"; }
 sim_kill_app() {   # `am force-stop` is a no-op on droidsim; the app lives in apksim_engine, so end that
   local p; for p in $(sim_pids); do
     ps -o comm= -p "$p" 2>/dev/null | grep -q apksim_engine && kill "$p" 2>/dev/null
@@ -140,7 +141,7 @@ sim_boot() {
 
 # ---------- native (droidcrate-engine, through droidcrate) ----------
 # An instance of its own, so that starting it afresh deletes nobody's data.
-NATIVE=bench NATIVE_DIR="${DROIDCRATE_STATE:-$HOME/.droidcrate}/native/bench"
+NATIVE=bench NATIVE_DIR="$STATE/native/bench"
 native_start()    { "$DROIDCRATE" serial native --instance "$NATIVE"; }
 native_stop()     { "$DROIDCRATE" stop "$NATIVE" --native; }
 native_pids()     { ps -axo pid=,args= | awk -v r="$NATIVE_DIR/run" 'index($0, r) && !/awk/ && !/ window / { print $1 }'; }
@@ -343,6 +344,6 @@ case "$what" in
   boot)   "${backend}_boot" ;;
   perf)   ensure_up; run_perf ;;
   limits) ensure_up; run_limits ;;
-  all)    "${backend}_boot"; ensure_up; run_perf; run_limits ;;
+  all)    "${backend}_boot"; ensure_up; run_perf; run_limits; "${backend}_stop" ;;   # or it would run next to the one measured next
   *) echo "unknown phase $what" >&2; exit 2 ;;
 esac

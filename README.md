@@ -21,7 +21,7 @@
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/chingiz/droidcrate/main/install.sh | bash
-droidcrate up                      # starts Android in its own Mac window; the first time it downloads it (694 MB)
+droidcrate up                      # opens Android in a window (first: a 694 MB download)
 droidcrate run app.apk --native    # installs and opens your app
 ```
 
@@ -32,7 +32,7 @@ droidcrate run app.apk --native    # installs and opens your app
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/benchmark-dark.svg">
-    <img alt="droidcrate vs the Android Emulator. RAM used on the Mac when idle: native 1.7 GB, sim 0.33 GB, emulator 7.1 GB. CPU to run a 15-test suite: native 29, sim 7, emulator 190 core-seconds. Time until adb works: native 5.5 s, sim 0.6 s, emulator 2.8 s from a snapshot or 14.0 s cold. droidsim limits covered: native 14 of 15, sim 3 of 15, emulator 15 of 15." src="docs/benchmark-light.svg" width="920">
+    <img alt="droidcrate vs the Android Emulator. RAM used on the Mac when idle: native 1.7 GB, sim 0.31 GB, emulator 7.1 GB. CPU to run a 15-test suite: native 32, sim 8, emulator 190 core-seconds. Time until adb works: native 5.5 s, sim 0.6 s, emulator 2.8 s from a snapshot or 14.0 s cold. Features that work, of the 15 tested: native 14, sim 3, emulator 15." src="docs/benchmark-light.svg" width="920">
   </picture>
 </p>
 
@@ -43,8 +43,8 @@ The Android Emulator boots a virtual machine. On a 16 GB Mac it takes about 7 GB
 An Apple Silicon Mac has the same kind of CPU as an Android phone, so no VM is needed to run Android's code. droidcrate's **native** backend leaves it out:
 
 - **Real Android.** The real `system_server`, permission dialogs, deep links, WebView, multi-process apps and a camera. It passes 14 of the [15 probes below](#what-each-backend-can-do); the missing one is Google Play services.
-- **Light.** 1.7 GB of RAM when idle, against 7.1 GB for the emulator, and less than a sixth of its CPU for the same test suite.
-- **Quick.** adb answers after 5.5 seconds, and apps install in 0.05 seconds. The emulator needs 14 seconds from cold, or 2.8 from a snapshot.
+- **Light.** 1.7 GB of RAM when idle, against 7.1 GB for the emulator, and about a sixth of its CPU for the same test suite.
+- **Quick.** adb answers after 5.5 seconds, and apps install in less than 0.1 seconds. The emulator needs 14 seconds from cold, or 2.8 from a snapshot.
 - **Works with your tools.** It is an adb device called "droidcrate native", so Android Studio, Gradle and instrumented tests see it like any other.
 
 It is **experimental**: rendering is in software, there are no Play services, and so far it has only been tested on one Mac.
@@ -82,13 +82,11 @@ You need an Apple Silicon Mac with [Homebrew](https://brew.sh), and macOS 14.4 o
 curl -fsSL https://raw.githubusercontent.com/chingiz/droidcrate/main/install.sh | bash
 ```
 
-Re-run it any time to update.
-
 **Homebrew:**
 
 ```bash
 brew tap chingiz/droidcrate https://github.com/chingiz/droidcrate
-brew install chingiz/droidcrate/droidcrate   # the full name also marks it trusted (Homebrew 7)
+brew install chingiz/droidcrate/droidcrate   # the full name also marks it trusted (Homebrew 6 and newer)
 brew install --cask android-platform-tools android-cli
 ```
 
@@ -112,11 +110,11 @@ Then Android starts and its window opens. From then on, `droidcrate up` is the w
 
 Sim needs no setup.
 
-### Updating from 0.1
+### Updating
 
-After you update droidcrate, run `droidcrate up` again. It updates the engine, restarts Android with it, and keeps your apps and data.
+Update droidcrate the way you installed it: run the one-line installer again, `brew update && brew upgrade droidcrate`, or `git pull` in your clone. Then run `droidcrate up`. It updates the engine, restarts Android with it, and keeps your apps and data.
 
-Version 0.2.0 dropped the third backend, `box`, and its Linux VM, because native runs the same Android without one. If that VM is still on your Mac, `droidcrate up` asks whether to delete it, with the apps and data inside it. It also clears Lima's download cache, unless you have other Lima VMs. Nothing is deleted without a yes.
+**Coming from 0.1:** version 0.2.0 dropped the third backend, `box`, and its Linux VM, because native runs the same Android without one. If that VM is still on your Mac, `droidcrate up` asks whether to delete it, with the apps and data inside it. It also clears Lima's download cache, unless you have other Lima VMs. Nothing is deleted without a yes.
 
 droidcrate doesn't need Lima and scrcpy any more either. If you don't use them for anything else:
 
@@ -141,6 +139,7 @@ droidcrate location 52.2297 21.0122                # mock GPS fix (only foregrou
 droidcrate camera on                               # apps see what your Mac's camera sees; `camera off` ends it
 droidcrate network off                             # take it offline; `network on` brings it back
 droidcrate netcheck                                # no internet? shows where it stops
+droidcrate logs                                    # Android's and the engine's logs
 droidcrate stop                                    # its data is kept
 droidcrate status
 droidcrate down                                    # stop all instances
@@ -174,7 +173,7 @@ The manifest check uses `aapt2` from the Android SDK's build-tools, if it's inst
 - Android's `localhost` is your Mac's `localhost`, and so is `10.0.2.2`, as on the emulator.
 - It renders in software. An app that checks its own code in memory can notice that the engine changed it.
 - Shared storage (`/sdcard`) works with `adb push`, the file picker and the gallery. Every app can see and change all files there, which a phone wouldn't allow.
-- Instances live in `~/.droidcrate/native/`, and about 400 MB of prepared code in `~/Library/Caches/droidcrate-engine`.
+- Instances live in `~/.droidcrate/native/`, each with its data and the window's size and place, and about 400 MB of prepared code in `~/Library/Caches/droidcrate-engine`.
 - The engine isn't signed by Apple yet. `droidcrate up` checks the download's checksum instead. If you download the engine with a browser, macOS warns about it, and Macs managed by a company may refuse to run it.
 - To build the engine yourself, clone [droidcrate-engine](https://github.com/chingiz/droidcrate-engine) next to your clone of droidcrate; `droidcrate up` then builds and uses that one.
 
@@ -192,19 +191,19 @@ Tests without the annotation run on sim, and annotated ones on native. This uses
 
 ## Benchmarks
 
-Measured on an M5 MacBook Air (10 cores, 16 GB, macOS 27) against the Android Emulator 37.3 running an API 37 Google Play image. Native was measured on 2026-12-24, the rest on 2026-12-15 and 16.
+Measured on an M5 MacBook Air (10 cores, 16 GB, macOS 27) against the Android Emulator 37.3 running an API 37 Google Play image. Native (0.2.2) and sim were measured on 2026-12-26, the emulator on 2026-12-15 and 16.
 The full write-up is in [bench/RESULTS.md](bench/RESULTS.md), and the raw numbers are in [`bench/results/`](bench/results).
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/latency-dark.svg">
-  <img alt="Day-to-day latency, median seconds. adb install: native 0.05, sim 0.25, emulator 0.43. Cold app start: native 0.46, sim 0.53, emulator 0.87. One-test round trip: native 0.47, sim 0.49, emulator 0.58." src="docs/latency-light.svg" width="920">
+  <img alt="Day-to-day latency, median seconds. adb install: native 0.07, sim 0.26, emulator 0.43. Cold app start: native 0.46, sim 0.54, emulator 0.87. One-test round trip: native 0.47, sim 0.48, emulator 0.58." src="docs/latency-light.svg" width="920">
 </picture>
 
 | | native (experimental) | sim | emulator |
 |---|---|---|---|
 | RAM on the Mac, idle and during tests | 1.7–2.0 GB ([how it's counted](bench/RESULTS.md#memory-of-native)) | **0.3–0.4 GB** | 7.1–7.5 GB |
-| CPU idle (% of one core) | 1.2 % | **0.5 %** | 13.9 % |
-| CPU for the 15-test suite | 29 core-s | **7 core-s** | 190 core-s |
+| CPU idle (% of one core) | 1.8 % | **1.1 %** | 13.9 % |
+| CPU for the 15-test suite | 32 core-s | **8 core-s** | 190 core-s |
 | Ready in, warm / cold | 5.5 s | **0.6 s** | 2.8 / 14.0 s |
 | Disk | 2.7 GB | 0.6 GB | 10 GB |
 
@@ -247,8 +246,9 @@ Reproduce with `bench/bench.sh sim|native|emu all`, then `python3 bench/charts.p
 | `DROIDCRATE_PROXY_EXCLUDE` | none; comma-separated hosts that skip the proxy |
 | `DROIDCRATE_ENGINE` | none; another droidcrate-engine program to use |
 | `DROIDCRATE_NATIVE_BASE_PORT` | `5650`; native instances use this port and the 19 after it |
+| `DROIDCRATE_STATE` | `~/.droidcrate`; where the engine, the instances and their logs are kept |
 
-All of them are for native, except `DROIDCRATE_ANNOTATION`.
+All of them are for native, except `DROIDCRATE_ANNOTATION` and `DROIDCRATE_STATE`, which are for both.
 
 ## On a corporate VPN (GlobalProtect and the like)
 

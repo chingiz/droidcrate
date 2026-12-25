@@ -91,7 +91,7 @@ def panel(x, y, w, title, subtitle, items, fmt, vmax=None, track=False, label_w=
             out.append(bar(bx, ry, bw, bar_h, "ours_track" if ours else "base_track"))
         L = bw * v / vmax
         out.append(bar(bx, ry, L, bar_h, "ours" if ours else "base"))
-        out.append(text(bx + L + 6, ry + bar_h / 2 + 4.5, fmt(v), 13, "ink", 600))
+        out.append(text(bx + (bw if track else L) + 6, ry + bar_h / 2 + 4.5, fmt(v), 13, "ink", 600))
     h = 52 + len(items) * row_h - (row_h - bar_h)
     out.append(f'<line x1="{bx:.1f}" y1="{top - 4:.1f}" x2="{bx:.1f}" y2="{top + h - 52 + 4:.1f}" '
                f'stroke="{{axis}}" stroke-width="1"/>')
@@ -132,11 +132,11 @@ def main():
                    ("emulator, snapshot", bt("emu", "quick boot (snapshot)"), False),
                    ("emulator, cold boot", bt("emu", "cold boot (-no-snapshot-load)"), False)],
                   lambda v: f"{v:.1f}")
-    e, he = panel(cw + gap, y2, cw, "droidsim limits covered", "probes passed, of 15 · higher is better",
+    e, he = panel(cw + gap, y2, cw, "Features that work", "of the 15 tested · higher is better",
                   [(NAMES[k], passed[k], k != "emu") for k in ORDER],
                   lambda v: f"{v:.0f} / 15", vmax=15, track=True)
     write("benchmark", W, int(y2 + max(hc, he) + 4), a + b + c + e,
-          "droidcrate vs the Android Emulator: RAM, CPU, start time and droidsim limits covered")
+          "droidcrate vs the Android Emulator: RAM, CPU, start time and features that work")
 
     W3, gap3 = 920, 36
     cw3 = (W3 - 2 * gap3) / 3

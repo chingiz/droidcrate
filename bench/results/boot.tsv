@@ -1,16 +1,16 @@
-sim	adbd start (warm instance)	1.18	0.38
-sim	adbd start (warm instance)	0.60	0.36
-sim	adbd start (warm instance)	0.62	0.34
-sim	adbd start (warm instance)	0.60	0.37
-sim	adbd start (warm instance)	0.62	0.34
 emu	cold boot (-no-snapshot-load)	14.49	51.20
 emu	cold boot (-no-snapshot-load)	13.55	45.45
 emu	quick boot (snapshot)	2.83	2.85
 emu	quick boot (snapshot)	3.01	4.03
 emu	quick boot (snapshot)	2.77	2.74
-native	start, new instance	5.77	12.70
-native	start, new instance	5.80	13.87
-native	start, new instance	5.47	12.21
-native	start, existing instance	5.48	12.21
-native	start, existing instance	5.85	13.08
-native	start, existing instance	5.51	12.73
+sim	adbd start (warm instance)	1.16	0.41
+sim	adbd start (warm instance)	0.62	0.37
+sim	adbd start (warm instance)	0.62	0.37
+sim	adbd start (warm instance)	0.62	0.36
+sim	adbd start (warm instance)	0.62	0.37
+native	start, new instance	6.09	12.70
+native	start, new instance	5.42	12.47
+native	start, new instance	5.80	14.26
+native	start, existing instance	5.47	12.75
+native	start, existing instance	5.48	12.75
+native	start, existing instance	5.44	12.61

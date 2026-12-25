@@ -3,11 +3,11 @@
   <text x="0.0" y="16.0" font-size="15" font-weight="600" fill="#efefef" text-anchor="start">adb install</text>
   <text x="0.0" y="35.0" font-size="12" font-weight="400" fill="#9c9c9c" text-anchor="start">seconds, median · lower is better</text>
   <text x="0.0" y="65.5" font-size="13" font-weight="400" fill="#efefef" text-anchor="start">native</text>
-  <path d="M78.0,52.0 H90.6 Q94.6,52.0 94.6,56.0 V66.0 Q94.6,70.0 90.6,70.0 H78.0 Z" fill="#338ced"/>
-  <text x="100.6" y="65.5" font-size="13" font-weight="600" fill="#efefef" text-anchor="start">0.05</text>
+  <path d="M78.0,52.0 H97.2 Q101.2,52.0 101.2,56.0 V66.0 Q101.2,70.0 97.2,70.0 H78.0 Z" fill="#338ced"/>
+  <text x="107.2" y="65.5" font-size="13" font-weight="600" fill="#efefef" text-anchor="start">0.07</text>
   <text x="0.0" y="95.5" font-size="13" font-weight="400" fill="#efefef" text-anchor="start">sim</text>
-  <path d="M78.0,82.0 H156.9 Q160.9,82.0 160.9,86.0 V96.0 Q160.9,100.0 156.9,100.0 H78.0 Z" fill="#338ced"/>
-  <text x="166.9" y="95.5" font-size="13" font-weight="600" fill="#efefef" text-anchor="start">0.25</text>
+  <path d="M78.0,82.0 H160.3 Q164.3,82.0 164.3,86.0 V96.0 Q164.3,100.0 160.3,100.0 H78.0 Z" fill="#338ced"/>
+  <text x="170.3" y="95.5" font-size="13" font-weight="600" fill="#efefef" text-anchor="start">0.26</text>
   <text x="0.0" y="125.5" font-size="13" font-weight="400" fill="#efefef" text-anchor="start">emulator</text>
   <path d="M78.0,112.0 H216.7 Q220.7,112.0 220.7,116.0 V126.0 Q220.7,130.0 216.7,130.0 H78.0 Z" fill="#7d7d7d"/>
   <text x="226.7" y="125.5" font-size="13" font-weight="600" fill="#efefef" text-anchor="start">0.43</text>
@@ -18,8 +18,8 @@
   <path d="M396.7,52.0 H468.1 Q472.1,52.0 472.1,56.0 V66.0 Q472.1,70.0 468.1,70.0 H396.7 Z" fill="#338ced"/>
   <text x="478.1" y="65.5" font-size="13" font-weight="600" fill="#efefef" text-anchor="start">0.46</text>
   <text x="318.7" y="95.5" font-size="13" font-weight="400" fill="#efefef" text-anchor="start">sim</text>
-  <path d="M396.7,82.0 H479.6 Q483.6,82.0 483.6,86.0 V96.0 Q483.6,100.0 479.6,100.0 H396.7 Z" fill="#338ced"/>
-  <text x="489.6" y="95.5" font-size="13" font-weight="600" fill="#efefef" text-anchor="start">0.53</text>
+  <path d="M396.7,82.0 H481.2 Q485.2,82.0 485.2,86.0 V96.0 Q485.2,100.0 481.2,100.0 H396.7 Z" fill="#338ced"/>
+  <text x="491.2" y="95.5" font-size="13" font-weight="600" fill="#efefef" text-anchor="start">0.54</text>
   <text x="318.7" y="125.5" font-size="13" font-weight="400" fill="#efefef" text-anchor="start">emulator</text>
   <path d="M396.7,112.0 H535.3 Q539.3,112.0 539.3,116.0 V126.0 Q539.3,130.0 535.3,130.0 H396.7 Z" fill="#7d7d7d"/>
   <text x="545.3" y="125.5" font-size="13" font-weight="600" fill="#efefef" text-anchor="start">0.87</text>
@@ -30,8 +30,8 @@
   <path d="M715.3,52.0 H826.9 Q830.9,52.0 830.9,56.0 V66.0 Q830.9,70.0 826.9,70.0 H715.3 Z" fill="#338ced"/>
   <text x="836.9" y="65.5" font-size="13" font-weight="600" fill="#efefef" text-anchor="start">0.47</text>
   <text x="637.3" y="95.5" font-size="13" font-weight="400" fill="#efefef" text-anchor="start">sim</text>
-  <path d="M715.3,82.0 H831.9 Q835.9,82.0 835.9,86.0 V96.0 Q835.9,100.0 831.9,100.0 H715.3 Z" fill="#338ced"/>
-  <text x="841.9" y="95.5" font-size="13" font-weight="600" fill="#efefef" text-anchor="start">0.49</text>
+  <path d="M715.3,82.0 H829.4 Q833.4,82.0 833.4,86.0 V96.0 Q833.4,100.0 829.4,100.0 H715.3 Z" fill="#338ced"/>
+  <text x="839.4" y="95.5" font-size="13" font-weight="600" fill="#efefef" text-anchor="start">0.48</text>
   <text x="637.3" y="125.5" font-size="13" font-weight="400" fill="#efefef" text-anchor="start">emulator</text>
   <path d="M715.3,112.0 H854.0 Q858.0,112.0 858.0,116.0 V126.0 Q858.0,130.0 854.0,130.0 H715.3 Z" fill="#7d7d7d"/>
   <text x="864.0" y="125.5" font-size="13" font-weight="600" fill="#efefef" text-anchor="start">0.58</text>

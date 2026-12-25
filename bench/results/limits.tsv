@@ -13,33 +13,33 @@ emu	offline_toggle	PASS	1.66
 emu	permission_revoke	PASS	0.49	
 emu	permission_dialog	PASS	3.94	
 emu	tablet_size	PASS	0.64	
-sim	sanity	PASS	0.55	
-sim	gms	FAIL	0.50	java.lang.AssertionError: com.google.android.gms is not installed
-sim	compose_click	PASS	0.88	
+sim	sanity	PASS	0.61	
+sim	gms	FAIL	0.49	java.lang.AssertionError: com.google.android.gms is not installed
+sim	compose_click	PASS	0.69	
 sim	webview_in_test	FAIL	0.49	java.lang.AssertionError: WebView failed: android.util.AndroidRuntimeException: android.util.AndroidRuntimeException: android.webkit.WebViewFactory$MissingWebViewPackageException: Failed to load WebView provider: No WebV
-sim	uiautomator_cross_pkg	FAIL	25.67	java.lang.AssertionError: no other app's UI visible after pressHome (current: null)
-sim	multiprocess	FAIL	0.49	java.lang.AssertionError: service ran in the test's own process. Actual: 39989
-sim	camera	FAIL	0.50	java.lang.AssertionError: no cameras
-sim	mock_location	FAIL	20.63	java.lang.AssertionError: no fix near 52.2297,21.0122 from providers [passive, gps, network, fused]
-sim	lifecycle_stop	FAIL	0.60	java.lang.AssertionError: could not open the home screen: android.content.ActivityNotFoundException: No Activity found to handle Intent { act=android.intent.action.MAIN cat=[android.intent.category.HOME] flg=0x10000000 x
-sim	deep_link	FAIL	0.51	java.lang.AssertionError: deep link never reached ProbeDeepLinkActivity (events: [process start 42387, net available])
-sim	deep_link_with_pkg	PASS	0.49	
-sim	offline_toggle	FAIL	0.62	java.lang.AssertionError: app never saw its network drop (last events: [MainActivity onStop, MainActivity onDestroy, process start 43935, net available])
-sim	permission_revoke	FAIL	0.50	java.lang.AssertionError: ACCESS_FINE_LOCATION still granted after pm revoke expected:<-1> but was:<0>
-sim	permission_dialog	FAIL	11.53	java.lang.AssertionError: no permission dialog appeared (events: [ProbePermissionActivity onPause, ProbePermissionActivity onStop, ProbePermissionActivity onDestroy])
-sim	tablet_size	FAIL	0.49	java.lang.AssertionError: smallestScreenWidthDp=411 after wm size 1600x2560, density 320 (want >= 600)
-native	sanity	PASS	0.66	
+sim	uiautomator_cross_pkg	FAIL	25.68	java.lang.AssertionError: no other app's UI visible after pressHome (current: null)
+sim	multiprocess	FAIL	0.51	java.lang.AssertionError: service ran in the test's own process. Actual: 58261
+sim	camera	FAIL	0.49	java.lang.AssertionError: no cameras
+sim	mock_location	FAIL	20.64	java.lang.AssertionError: no fix near 52.2297,21.0122 from providers [passive, gps, network, fused]
+sim	lifecycle_stop	FAIL	0.62	java.lang.AssertionError: could not open the home screen: android.content.ActivityNotFoundException: No Activity found to handle Intent { act=android.intent.action.MAIN cat=[android.intent.category.HOME] flg=0x10000000 x
+sim	deep_link	FAIL	0.52	java.lang.AssertionError: deep link never reached ProbeDeepLinkActivity (events: [process start 60557, net available])
+sim	deep_link_with_pkg	PASS	0.51	
+sim	offline_toggle	FAIL	0.65	java.lang.AssertionError: app never saw its network drop (last events: [MainActivity onStop, MainActivity onDestroy, process start 62085, net available])
+sim	permission_revoke	FAIL	0.51	java.lang.AssertionError: ACCESS_FINE_LOCATION still granted after pm revoke expected:<-1> but was:<0>
+sim	permission_dialog	FAIL	11.56	java.lang.AssertionError: no permission dialog appeared (events: [ProbePermissionActivity onPause, ProbePermissionActivity onStop, ProbePermissionActivity onDestroy])
+sim	tablet_size	FAIL	0.53	java.lang.AssertionError: smallestScreenWidthDp=411 after wm size 1600x2560, density 320 (want >= 600)
+native	sanity	PASS	0.67	
 native	gms	FAIL	0.48	java.lang.AssertionError: com.google.android.gms is not installed
-native	compose_click	PASS	1.61	
-native	webview_in_test	PASS	1.10	
-native	uiautomator_cross_pkg	PASS	2.07	
+native	compose_click	PASS	1.71	
+native	webview_in_test	PASS	1.02	
+native	uiautomator_cross_pkg	PASS	2.08	
 native	multiprocess	PASS	0.65	
-native	camera	PASS	0.62	
-native	mock_location	PASS	5.87	
+native	camera	PASS	0.57	
+native	mock_location	PASS	5.78	
 native	lifecycle_stop	PASS	1.26	
-native	deep_link	PASS	0.48	
-native	deep_link_with_pkg	PASS	0.48	
-native	offline_toggle	PASS	0.54	
-native	permission_revoke	PASS	0.62	
-native	permission_dialog	PASS	2.32	
-native	tablet_size	PASS	0.54	
+native	deep_link	PASS	0.61	
+native	deep_link_with_pkg	PASS	0.60	
+native	offline_toggle	PASS	0.52	
+native	permission_revoke	PASS	0.67	
+native	permission_dialog	PASS	2.39	
+native	tablet_size	PASS	0.48	
