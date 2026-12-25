@@ -1,4 +1,9 @@
-<h1 align="center">droidcrate</h1>
+<h1 align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/logo-dark.svg">
+    <img alt="droidcrate" src="docs/logo-light.svg" width="416">
+  </picture>
+</h1>
 
 <p align="center">
   <b>Real Android on Apple Silicon. No VM, no emulator.</b><br>
@@ -10,7 +15,7 @@
   <img alt="macOS on Apple Silicon" src="https://img.shields.io/badge/macOS-Apple%20Silicon-111?logo=apple&logoColor=white">
   <img alt="No virtual machine" src="https://img.shields.io/badge/virtual%20machine-none-257de0">
   <img alt="Android 15" src="https://img.shields.io/badge/Android-15-3ddc84?logo=android&logoColor=white">
-  <img alt="Version 0.2.1, experimental" src="https://img.shields.io/badge/version-0.2.1%20experimental-e8912d">
+  <img alt="Version 0.2.2, experimental" src="https://img.shields.io/badge/version-0.2.2%20experimental-e8912d">
   <a href="#license"><img alt="License: Apache 2.0, engine free for personal use" src="https://img.shields.io/badge/license-Apache%202.0%20%2B%20personal%20use%20engine-d22128"></a>
 </p>
 
@@ -19,6 +24,10 @@ curl -fsSL https://raw.githubusercontent.com/chingiz/droidcrate/main/install.sh 
 droidcrate up                      # starts Android in its own Mac window; the first time it downloads it (694 MB)
 droidcrate run app.apk --native    # installs and opens your app
 ```
+
+<p align="center">
+  <img alt="Two Android phones on a Mac's screen, each with a dark frame, buttons at its side and a floating bar above it. One shows the camera app, the other Android's settings." src="docs/window.png" width="620">
+</p>
 
 <p align="center">
   <picture>
@@ -136,6 +145,8 @@ droidcrate stop                                    # its data is kept
 droidcrate status
 droidcrate down                                    # stop all instances
 ```
+
+Native's window is the phone itself. Drag its frame or the bar to move it, and a corner to change its size. The buttons at the side are Power and the volume; hold them as on a real phone. The bar has Home, a screenshot button (it saves to your Desktop) and Rotate. ⌘4 makes it as large as your screen allows, and Window > Show Frame takes the frame away.
 
 `run` uses the same exit codes as apksim: `0` ok, `1` crashed, `2` couldn't start, `3` ANR, `124` still running at the timeout (the pass case for a launch check).
 
