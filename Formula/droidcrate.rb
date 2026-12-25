@@ -1,5 +1,5 @@
 class Droidcrate < Formula
-  desc "Run Android apps on Apple Silicon Macs without the emulator"
+  desc "Run Android apps on Apple Silicon Macs without a VM or the emulator"
   homepage "https://github.com/chingiz/droidcrate"
   url "https://github.com/chingiz/droidcrate.git",
       tag:      "v0.1.7",
@@ -9,11 +9,9 @@ class Droidcrate < Formula
 
   depends_on arch: :arm64
   depends_on :macos
-  depends_on "lima"
-  depends_on "scrcpy"
 
   def install
-    libexec.install "droidcrate", "lima", "testing", "camera"
+    libexec.install "droidcrate", "testing"
     bin.install_symlink libexec/"droidcrate"
   end
 
@@ -22,7 +20,7 @@ class Droidcrate < Formula
       droidcrate also needs adb and the Android CLI (droidsim), which ship as casks:
         brew install --cask android-platform-tools android-cli
 
-      Then check the setup and create the VM for the box backend (a few minutes, once):
+      Then check the setup and get Android for the native backend (a 694 MB download, once):
         droidcrate doctor
         droidcrate up
     EOS

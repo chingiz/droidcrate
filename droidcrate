@@ -1,47 +1,40 @@
 #!/usr/bin/env bash
-# droidcrate: one CLI, three Android backends, for running APKs locally on a Mac.
+# droidcrate: one CLI, two Android backends, for running APKs locally on a Mac. No VM, no emulator.
 #
 #   sim     -> droidsim (`android apksim`): ~1 s start, ~0.5 GB, fake system services
-#   box     -> redroid in a Lima VM: real system_server, real permissions, multi-process
-#   native  -> droidcrate-engine: the box's Android as ordinary macOS processes, no VM (experimental)
+#   native  -> droidcrate-engine: real Android 15 as ordinary macOS processes (experimental)
 #
 # Exit codes for `run` match apksim:
 #   0 ok/exited, 1 app crashed, 2 could not start, 3 ANR, 124 still running at timeout (launch-check pass)
 set -euo pipefail
 
-VERSION="0.1.7"
+VERSION="0.2.0"
 SCRIPT_DIR="$(src="${BASH_SOURCE[0]}"
   while [[ -L "$src" ]]; do   # follow symlinks (brew / install.sh link the CLI into a bin dir)
     dir="$(cd "$(dirname "$src")" && pwd)"; src="$(readlink "$src")"; [[ "$src" == /* ]] || src="$dir/$src"
   done
   cd "$(dirname "$src")" && pwd)"
 
-VM_NAME="${DROIDCRATE_VM:-droidcrate}"
-BOX_IMAGE="${DROIDCRATE_IMAGE:-redroid/redroid:15.0.0_64only-latest}"
-CAMERA="${DROIDCRATE_CAMERA:-1}"                     # 0: run BOX_IMAGE as is, without the camera HAL
-BOX_BASE_PORT="${DROIDCRATE_BASE_PORT:-5600}"       # forwarded range 5600-5619
 SIM_BASE_PORT="${DROIDCRATE_SIM_BASE_PORT:-5585}"
 NATIVE_BASE_PORT="${DROIDCRATE_NATIVE_BASE_PORT:-5650}"
 ENGINE="${DROIDCRATE_ENGINE:-}"                       # droidcrate-engine's program, if it isn't where find_engine looks
-ENGINE_VERSION="0.1.0"                               # the engine that `up --native` installs: closed source, with its own license
-ENGINE_SHA256="cf74dc4abde67cb2957343acd808938e45379d22dbdf095ab4d2e622e8376e8c"
-ENGINE_TEAM=""                                       # the Apple team that has to have signed it; 0.1.0 has no Apple signature yet
-ENGINE_URL="https://github.com/chingiz/droidcrate/releases/download/engine-v$ENGINE_VERSION/droidcrate-engine-$ENGINE_VERSION-arm64.tar.gz"
+ENGINE_VERSION="0.2.0"                               # the engine that `droidcrate up` installs; it has a license of its own
+ENGINE_SHA256="ce2828ee9f9b1f0f93632dcf531fdb0c4564c392bcbfec57dcaa1c84effaa41d"
+ENGINE_TEAM=""                                       # the Apple team that has to have signed it; 0.2.0 has no Apple signature yet
+ENGINE_REPO="https://github.com/chingiz/droidcrate-engine"
+ENGINE_URL="$ENGINE_REPO/releases/download/v$ENGINE_VERSION/droidcrate-engine-$ENGINE_VERSION-arm64.tar.gz"
 ANNOTATION="${DROIDCRATE_ANNOTATION:-}"               # e.g. com.example.testing.NeedsFullAndroid
 STATE_DIR="${DROIDCRATE_STATE:-$HOME/.droidcrate}"
 BOOT_TIMEOUT="${DROIDCRATE_BOOT_TIMEOUT:-120}"
 SHOW_SECURE="${DROIDCRATE_SHOW_SECURE:-1}"            # 1: show FLAG_SECURE screens in the window and screenshots
-LIMA_HOST_IP="192.168.5.2"                         # the Mac, as seen from inside the VM (Lima user-mode network)
 
 mkdir -p "$STATE_DIR"
 
 # ---------- helpers ----------
 die()  { echo "droidcrate: $*" >&2; exit 2; }
 log()  { echo "droidcrate: $*" >&2; }
-tmo()  { perl -e 'alarm shift; exec @ARGV' "$@"; }   # tmo <seconds> cmd...: adb shell can hang on a box that is down
+tmo()  { perl -e 'alarm shift; exec @ARGV' "$@"; }   # tmo <seconds> cmd...: adb shell can hang on a device that is down
 need() { command -v "$1" >/dev/null 2>&1 || die "'$1' not found. $2"; }
-
-lima() { limactl shell "$VM_NAME" -- "$@"; }
 
 instance_index() {   # instance name -> 0..19 (stable)
   local name="$1" sum=0 i
@@ -49,9 +42,7 @@ instance_index() {   # instance name -> 0..19 (stable)
   for (( i=0; i<${#name}; i++ )); do sum=$(( sum + $(printf '%d' "'${name:$i:1}") )); done
   echo $(( sum % 20 ))
 }
-box_port()   { echo $(( BOX_BASE_PORT + $(instance_index "$1") )); }
 sim_port()   { echo $(( SIM_BASE_PORT + 2 * $(instance_index "$1") )); }
-box_serial() { echo "127.0.0.1:$(box_port "$1")"; }
 sim_serial() { echo "127.0.0.1:$(sim_port "$1")"; }
 native_serial() { echo "127.0.0.1:$(( NATIVE_BASE_PORT + $(instance_index "$1") ))"; }
 
@@ -94,7 +85,7 @@ apk_uses_gms() {
     | grep -qE 'com\.google\.android\.(gms\.version|geo\.API_KEY)|com\.google\.firebase'
 }
 
-proxy_args() {   # proxy_args <the Mac's address, as Android sees it>: DROIDCRATE_PROXY* as redroid boot args
+proxy_args() {   # proxy_args <the Mac's address, as Android sees it>: DROIDCRATE_PROXY* as boot args
   if [[ -n "${DROIDCRATE_PROXY_PAC:-}" ]]; then
     echo "androidboot.redroid_net_proxy_type=pac"
     echo "androidboot.redroid_net_proxy_pac=$DROIDCRATE_PROXY_PAC"
@@ -128,141 +119,15 @@ wait_booted() {   # wait_booted <serial> <command that shows its logs> [pid whos
 }
 
 show_secure_screens() {   # show_secure_screens <serial>
-  # Apps mark screens with personal data FLAG_SECURE (bank apps do), and scrcpy and screenshots
-  # show those as black. Debuggable Android 15 builds, redroid included, can turn that off.
+  # Apps mark screens with personal data FLAG_SECURE (bank apps do), and windows and screenshots
+  # show those as black. Debuggable Android 15 builds, like this one, can turn that off.
   [[ "$SHOW_SECURE" == 0 ]] || SHOW_SECURE=1
   tmo 10 adb -s "$1" shell settings put secure disable_secure_windows "$SHOW_SECURE" >/dev/null 2>&1 || true
 }
 
-# ---------- box backend (redroid in Lima) ----------
-box_vm_running() {
-  command -v limactl >/dev/null 2>&1 && [[ "$(limactl list --format '{{.Status}}' "$VM_NAME" 2>/dev/null)" == Running ]]
-}
-
-box_vm_up() {
-  need limactl "Install with: brew install lima"
-  if limactl list -q 2>/dev/null | grep -qx "$VM_NAME"; then
-    local status
-    status="$(limactl list --format '{{.Status}}' "$VM_NAME")"
-    [[ "$status" == "Running" ]] || { log "starting VM '$VM_NAME'"; limactl start "$VM_NAME" >&2; }
-  else
-    log "creating VM '$VM_NAME' (first time: downloads Ubuntu + Docker, a few minutes)"
-    limactl start --name "$VM_NAME" --tty=false "$SCRIPT_DIR/lima/droidcrate.yaml" >&2
-  fi
-}
-
-box_net_args() {   # Android's DNS and proxy as redroid boot args, one per line
-  # Without DNS args redroid uses 8.8.8.8, which corporate VPNs (GlobalProtect and the like) often
-  # block. The VM's resolver is Lima's, answered on the Mac side, so it follows the Mac's DNS, VPN included.
-  local dns="${DROIDCRATE_DNS:-}" d i=0
-  [[ -n "$dns" ]] || dns="$(lima awk '/^nameserver/ { print $2; exit }' /run/systemd/resolve/resolv.conf 2>/dev/null || true)"
-  [[ -n "$dns" ]] || dns="$LIMA_HOST_IP"
-  for d in ${dns//,/ }; do i=$((i+1)); echo "androidboot.redroid_net_dns$i=$d"; done
-  echo "androidboot.redroid_net_ndns=$i"
-  proxy_args "$LIMA_HOST_IP"
-}
-
-CAMERA_FILES=(Dockerfile droidcrate_camera.rc droidcrate_camera.xml droidcrate_camera_features.xml droidcrate-camera droidcrate-gralloc.so)
-
-camera_files_present() {
-  local f
-  for f in "${CAMERA_FILES[@]}"; do [[ -f "$SCRIPT_DIR/camera/hal/$f" ]] || return 1; done
-}
-
-box_image() {   # the image a box runs: BOX_IMAGE plus droidcrate's camera HAL, built in the VM on first use
-  # redroid ships no camera HAL. camera/hal holds a prebuilt one (back and front cameras, test
-  # pattern) and a gralloc wrapper that lets redroid allocate YUV and JPEG buffers; they go on top
-  # of BOX_IMAGE as a small layer. The tag hashes the inputs, so a new HAL or base
-  # gives a new tag and box_start restarts boxes still on the old one.
-  local dir="$SCRIPT_DIR/camera/hal" f
-  if [[ "$CAMERA" == 0 ]]; then echo "$BOX_IMAGE"; return; fi
-  for f in "${CAMERA_FILES[@]}"; do
-    [[ -f "$dir/$f" ]] || { log "camera HAL file missing ($dir/$f); the box gets no camera"; echo "$BOX_IMAGE"; return; }
-  done
-  local tag
-  tag="droidcrate/redroid-camera:$( { echo "$BOX_IMAGE"; for f in "${CAMERA_FILES[@]}"; do cat "$dir/$f"; done; } | shasum -a 256 | cut -c1-12)"
-  if ! lima sudo docker image inspect "$tag" >/dev/null 2>&1; then
-    pull_box_image
-    log "adding the camera HAL to $BOX_IMAGE (once, a few seconds)"
-    # The VM mounts nothing from the Mac, so the build context goes as a tar on stdin. It must be
-    # plain ustar: docker sniffs only the first 512 bytes, and macOS tar's pax headers (for xattrs)
-    # make it treat the whole stream as a Dockerfile.
-    local out
-    if ! out="$(COPYFILE_DISABLE=1 tar --format ustar --no-xattrs --no-mac-metadata -C "$dir" -cf - "${CAMERA_FILES[@]}" \
-                | lima sudo docker build -q --build-arg "BASE=$BOX_IMAGE" -t "$tag" - 2>&1)"; then
-      printf '%s\n' "$out" >&2
-      die "could not build the camera image (DROIDCRATE_CAMERA=0 skips the camera)"
-    fi
-    prune_camera_images "$tag"
-  fi
-  echo "$tag"
-}
-
-pull_box_image() {   # download BOX_IMAGE with progress if the VM doesn't have it (docker build would do it silently)
-  lima sudo docker image inspect "$BOX_IMAGE" >/dev/null 2>&1 && return 0
-  local size=""; [[ -n "${DROIDCRATE_IMAGE:-}" ]] || size=", about 700 MB"
-  log "downloading $BOX_IMAGE into the VM (once$size)"
-  lima sudo docker pull "$BOX_IMAGE" >&2 \
-    || die "could not download $BOX_IMAGE; 'droidcrate netcheck' checks the VM's internet (a VPN or proxy can block Docker Hub)"
-}
-
-prune_camera_images() {   # prune_camera_images <tag to keep>: drop older camera tags no container uses
-  local old   # each is a small layer on the shared base; docker refuses to remove ones in use
-  old="$(lima sudo docker images droidcrate/redroid-camera --format '{{.Repository}}:{{.Tag}}' 2>/dev/null | grep -vx "$1" || true)"
-  # shellcheck disable=SC2086  # one tag per word
-  [[ -z "$old" ]] || lima sudo docker rmi $old >/dev/null 2>&1 || true
-}
-
-box_start() {   # box_start <instance> <profile> [fresh]
-  local inst="$1" profile="$2" fresh="${3:-}" port name w h dpi
-  box_vm_up
-  need adb "Install Android platform-tools: brew install --cask android-platform-tools"
-  port="$(box_port "$inst")"; name="droidcrate-$inst"
-  read -r w h dpi <<<"$(profile_display "$profile")"
-
-  if [[ -n "$fresh" ]]; then
-    lima sudo docker rm -f "$name" >/dev/null 2>&1 || true
-    lima sudo docker volume rm "$name-data" >/dev/null 2>&1 || true
-  fi
-
-  local net=() a
-  while IFS= read -r a; do net+=("$a"); done < <(box_net_args)
-  local net_label; net_label="$(IFS=,; echo "${net[*]}")"
-  local image; image="$(box_image)"
-
-  if lima sudo docker ps --format '{{.Names}}' | grep -qx "$name" \
-     && [[ "$(lima sudo docker inspect -f '{{.Config.Image}} {{index .Config.Labels "droidcrate.net"}}' "$name" 2>/dev/null)" != "$image $net_label" ]]; then
-    log "box '$inst' was started with another image or network settings; restarting it, data is kept"
-    lima sudo docker rm -f "$name" >/dev/null 2>&1 || true
-  fi
-
-  if ! lima sudo docker ps --format '{{.Names}}' | grep -qx "$name"; then
-    lima sudo docker rm -f "$name" >/dev/null 2>&1 || true
-    log "starting redroid '$inst' ($image, $profile) on port $port"
-    lima sudo docker run -d --name "$name" --privileged \
-      --label "droidcrate.net=$net_label" \
-      -p "127.0.0.1:$port:5555" \
-      -v "$name-data:/data" \
-      "$image" \
-      androidboot.redroid_gpu_mode=guest \
-      androidboot.use_memfd=1 \
-      "androidboot.redroid_width=$w" \
-      "androidboot.redroid_height=$h" \
-      "androidboot.redroid_dpi=$dpi" \
-      "${net[@]}" >/dev/null
-    # the box just left an older camera image, which box_image could not remove while it was in use
-    [[ "$image" != droidcrate/redroid-camera:* ]] || prune_camera_images "$image"
-  fi
-
-  local serial; serial="$(box_serial "$inst")"
-  wait_booted "$serial" "droidcrate logs $inst"
-  show_secure_screens "$serial"
-  echo "$serial"
-}
-
-launch_app() {   # launch_app <serial> <package>: start the launcher activity (box and native)
+launch_app() {   # launch_app <serial> <package>: start the launcher activity
   local serial="$1" pkg="$2" comp out
-  # Resolve the launcher activity and `am start` it. Plain `monkey` aborts on redroid
+  # Resolve the launcher activity and `am start` it. Plain `monkey` aborts here
   # ("SYS_KEYS has no physical keys") because the device has no hardware keys.
   comp="$(adb -s "$serial" shell cmd package resolve-activity --brief \
             -a android.intent.action.MAIN -c android.intent.category.LAUNCHER "$pkg" 2>/dev/null \
@@ -275,34 +140,8 @@ launch_app() {   # launch_app <serial> <package>: start the launcher activity (b
   adb -s "$serial" shell monkey --pct-syskeys 0 -p "$pkg" -c android.intent.category.LAUNCHER 1 >/dev/null 2>&1
 }
 
-box_window() {   # box_window <serial> <instance> <title>: open a scrcpy window unless one is already open
-  local serial="$1" inst="$2" title="$3" logf="$STATE_DIR/scrcpy-$2.log" pid
-  if ! command -v scrcpy >/dev/null 2>&1; then
-    log "no window: install scrcpy for one (brew install scrcpy)"; return 0
-  fi
-  if pgrep -f "scrcpy -s $serial" >/dev/null 2>&1; then
-    log "window for '$inst' is already open"; return 0
-  fi
-  scrcpy -s "$serial" --window-title "$title" >"$logf" 2>&1 &
-  pid=$!
-  sleep 2
-  if ! kill -0 "$pid" 2>/dev/null; then
-    log "scrcpy exited right away (full log: $logf):"; tail -5 "$logf" >&2
-  fi
-  return 0
-}
-
-box_running() { lima sudo docker ps --format '{{.Names}}' 2>/dev/null | grep -qx "droidcrate-$1"; }
-
-box_stop() {
-  local inst="$1"
-  adb disconnect "$(box_serial "$inst")" >/dev/null 2>&1 || true
-  box_vm_running || return 0
-  lima sudo docker rm -f "droidcrate-$inst" >/dev/null 2>&1 || true
-}
-
-# ---------- native backend (droidcrate-engine, no VM) ----------
-# The engine is a program of its own that knows nothing of droidcrate: it runs the box's Android 15 as
+# ---------- native backend (droidcrate-engine) ----------
+# The engine is a program of its own that knows nothing of droidcrate: it runs Android 15 as
 # ordinary macOS processes and shows it in its own window. Each instance is a folder in STATE_DIR/native.
 find_engine() {
   local e
@@ -317,32 +156,13 @@ engine_checkout() {   # where the engine is, or belongs: its source next to a cl
   if [[ -f "$next/Makefile" ]]; then echo "$next"; else echo "$STATE_DIR/droidcrate-engine"; fi
 }
 need_engine() {   # sets ENGINE
-  ENGINE="$(find_engine)" || die "the native backend isn't installed (run: droidcrate up --native)"
+  ENGINE="$(find_engine)" || die "the native backend isn't installed (run: droidcrate up)"
 }
 engine_home()    { (cd "$(dirname "$1")/.." && pwd); }   # the engine's folder, which has Android's files
 native_dir()     { echo "$STATE_DIR/native/$1"; }
 native_running() { ENGINE="$(find_engine)" && "$ENGINE" status "$(native_dir "$1")" >/dev/null 2>&1; }
 
-engine_license() {   # engine_license <EULA file> <flag>: the engine isn't under droidcrate's license, so ask
-  local answer
-  cat >&2 <<EOF
-
-droidcrate-engine is closed-source software by Chingiz Huseynzade and has its own license.
-  Free      for personal use, students and teachers, and open-source projects
-  At work   free for 30 days, then it needs a paid license
-  Not OK    passing it on, changing it, reverse engineering it
-The whole agreement: https://github.com/chingiz/droidcrate/blob/main/docs/ENGINE-EULA.txt
-
-EOF
-  if [[ "$2" == --accept-eula ]]; then log "license accepted with --accept-eula"; return 0; fi
-  [[ -t 0 ]] || { log "to accept it without being asked, run: droidcrate up --native --accept-eula"; return 1; }
-  while true; do
-    read -r -p "Do you accept it? [yes/no, r to read it] " answer || return 1
-    case "$answer" in [Yy]|[Yy][Ee][Ss]) return 0 ;; [Rr]) "${PAGER:-less}" "$1" ;; [Nn]*) return 1 ;; esac
-  done
-}
-
-engine_install() {   # engine_install <folder> [--accept-eula]: get the signed engine, or its newer version
+engine_install() {   # engine_install <folder>: get the engine, or its newer version
   local home="$1" tmp new f why="" rule=()
   [[ "$(cat "$home/VERSION" 2>/dev/null)" != "$ENGINE_VERSION" ]] || return 0
   [[ "$(uname -m)" == arm64 ]] || die "the native backend needs an Apple Silicon Mac"
@@ -358,31 +178,24 @@ engine_install() {   # engine_install <folder> [--accept-eula]: get the signed e
   elif ! tar -xzf "$tmp/engine.tar.gz" -C "$tmp"; then why="could not unpack the engine"
   elif ! codesign --verify --strict ${rule[@]+"${rule[@]}"} "$new/bin/droidcrate-engine" 2>/dev/null; then
     why="the engine's signature isn't valid"
-  elif ! cmp -s "$new/EULA.txt" "$home/EULA.accepted" && ! engine_license "$new/EULA.txt" "${2:-}"; then why="license not accepted, nothing installed"
   fi
   [[ -z "$why" ]] || { rm -rf "$tmp"; die "$why"; }
-  cp "$new/EULA.txt" "$new/EULA.accepted"
   if [[ -d "$home" ]]; then   # an update keeps Android's files
     for f in rootfs rootfs.ready; do [[ ! -e "$home/$f" ]] || mv "$home/$f" "$new/"; done
     mv "$home" "$tmp/old"
   fi
   mv "$new" "$home"; rm -rf "$tmp"
-  log "installed droidcrate-engine $ENGINE_VERSION in $home"
+  log "installed droidcrate-engine $ENGINE_VERSION in $home (free for personal use: $ENGINE_REPO/blob/main/LICENSE)"
 }
 
-native_setup() {   # native_setup [--accept-eula]: install the engine and copy Android's files out of a box, or update both
+native_setup() {   # install the engine and Android's files (a download of 694 MB), or update both
   local home
-  [[ $# == 0 || "$*" == --accept-eula ]] || die "usage: droidcrate up --native [--accept-eula]"
   if [[ -n "$ENGINE" ]]; then need_engine; home="$(engine_home "$ENGINE")"
   else
     home="$(engine_checkout)"
-    [[ -f "$home/Makefile" ]] || engine_install "$home" "$@"   # with its source there, setup.sh builds it
+    [[ -f "$home/Makefile" ]] || engine_install "$home"   # with its source there, setup.sh builds it
   fi
-  if [[ ! -d "$home/rootfs" ]]; then
-    log "the engine needs Android's files: copying them out of box 'a1' (once, about 2 GB)"
-    box_start a1 phone >/dev/null
-  fi
-  "$home/scripts/setup.sh" droidcrate-a1 >&2 || die "could not set up the engine"
+  "$home/scripts/setup.sh" >&2 || die "could not set up the engine; run 'droidcrate up' again to continue"
 }
 
 native_net_args() {   # DNS and proxy as boot args, one per line
@@ -398,7 +211,7 @@ native_start() {   # native_start <instance> <profile> [fresh]
   [[ "$inst" =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ ]] || die "an instance name has only letters, digits, '.', '_' and '-'"
   need_engine
   need adb "Install Android platform-tools: brew install --cask android-platform-tools"
-  [[ -e "$(engine_home "$ENGINE")/rootfs.ready" ]] || die "the engine has no Android files yet (run: droidcrate up --native)"
+  [[ -e "$(engine_home "$ENGINE")/rootfs.ready" ]] || die "the engine has no Android files yet (run: droidcrate up)"
   dir="$(native_dir "$inst")"; serial="$(native_serial "$inst")"
   read -r w h dpi <<<"$(profile_display "$profile")"
   while IFS= read -r a; do args+=(--set "$a"); net="$net$a,"; done < <(native_net_args)
@@ -413,13 +226,13 @@ native_start() {   # native_start <instance> <profile> [fresh]
       || die "port ${serial##*:} is in use, perhaps by another native instance; use another --instance, or DROIDCRATE_NATIVE_BASE_PORT"
     mkdir -p "$STATE_DIR/native"
     printf '%s' "$net" >"$dir.net"
-    log "starting Android '$inst' without a VM ($profile) on port ${serial##*:}"
+    log "starting Android '$inst' ($profile) on port ${serial##*:}"
     # In a session of its own: Ctrl-C and closing the terminal end droidcrate, not Android.
     perl -MPOSIX -e 'POSIX::setsid(); exec @ARGV' "$ENGINE" boot --instance "$dir" --port "${serial##*:}" \
       --size "${w}x$h@$dpi" ${args[@]+"${args[@]}"} >"$dir.log" 2>&1 </dev/null &
     pid=$!
   fi
-  wait_booted "$serial" "droidcrate logs $inst --native" "${pid:-}"
+  wait_booted "$serial" "droidcrate logs $inst" "${pid:-}"
   show_secure_screens "$serial"
   echo "$serial"
 }
@@ -480,15 +293,17 @@ sim_stop() {
 }
 
 # ---------- commands ----------
+no_box() { die "the box backend and its VM are gone since 0.2.0; --native runs the same Android without one (install it with: droidcrate up)"; }
+
 cmd_run() {
   local apk="" backend="auto" timeout="" headless="" inst="a1" profile="phone" fresh="" pkg="" needs=""
   while [[ $# -gt 0 ]]; do
     case "$1" in
       --backend) backend="$2"; shift 2 ;;
       --sim) backend="sim"; shift ;;
-      --box) backend="box"; shift ;;
+      --box) no_box ;;
       --native) backend="native"; shift ;;
-      --needs) needs="$2"; shift 2 ;;            # gms,permissions,deeplinks,multiprocess,network
+      --needs) needs="$2"; shift 2 ;;            # permissions,deeplinks,multiprocess,network,...
       --timeout) timeout="$2"; shift 2 ;;
       --headless) headless=1; shift ;;
       --instance) inst="$2"; shift 2 ;;
@@ -499,13 +314,18 @@ cmd_run() {
       *) apk="$1"; shift ;;
     esac
   done
-  [[ -n "$apk" && -f "$apk" ]] || die "usage: droidcrate run app.apk [--sim|--box|--native] [--needs gms,permissions] [--headless] [--timeout S]"
+  [[ -n "$apk" && -f "$apk" ]] || die "usage: droidcrate run app.apk [--sim|--native] [--needs permissions,...] [--headless] [--timeout S]"
 
-  case "$backend" in auto|sim|box|native) ;; *) die "unknown backend '$backend' (sim|box|native)" ;; esac
+  case "$backend" in auto|sim|native) ;; box) no_box ;; *) die "unknown backend '$backend' (sim|native)" ;; esac
   if [[ "$backend" == "auto" ]]; then
-    if [[ -n "$needs" ]]; then backend="box"; log "routing to box (--needs $needs)"
-    elif apk_uses_gms "$apk"; then backend="box"; log "routing to box (APK references Google Play services)"
-    else backend="sim"; fi
+    local why=""
+    if [[ -n "$needs" ]]; then why="--needs $needs"
+    elif apk_uses_gms "$apk"; then why="the APK references Google Play services"; fi
+    if [[ -z "$why" ]]; then backend="sim"
+    else
+      find_engine >/dev/null || die "this app goes to native ($why), which isn't installed: run 'droidcrate up', or use --sim"
+      backend="native"; log "routing to native ($why)"
+    fi
   fi
 
   if [[ "$backend" == "sim" ]]; then
@@ -517,8 +337,8 @@ cmd_run() {
     return $rc
   fi
 
-  # box and native: real Android behind adb
-  local serial; serial="$("${backend}_start" "$inst" "$profile" "$fresh")" || exit 2
+  # native: real Android behind adb
+  local serial; serial="$(native_start "$inst" "$profile" "$fresh")" || exit 2
   [[ -z "$pkg" ]] && pkg="$(apk_package "$apk")"
   if [[ ",$needs," == *",permissions,"* ]]; then
     # Clean install with nothing granted, so the real permission dialogs appear.
@@ -531,10 +351,7 @@ cmd_run() {
   adb -s "$serial" logcat -c || true
   launch_app "$serial" "$pkg" || { log "could not launch $pkg"; return 2; }
 
-  if [[ -z "$headless" ]]; then
-    if [[ "$backend" == native ]]; then native_window "$inst" "droidcrate $inst: $pkg"
-    else box_window "$serial" "$inst" "droidcrate $inst: $pkg"; fi
-  fi
+  [[ -n "$headless" ]] || native_window "$inst" "droidcrate $inst: $pkg"
 
   local start=$SECONDS seen=""
   while :; do
@@ -553,7 +370,7 @@ cmd_run() {
   done
 }
 
-cmd_serial() {   # droidcrate serial sim|box|native [--instance N] [--profile P]
+cmd_serial() {   # droidcrate serial sim|native [--instance N] [--profile P]
   local backend="${1:-}"; shift || true
   local inst="a1" profile="phone"
   while [[ $# -gt 0 ]]; do
@@ -561,42 +378,43 @@ cmd_serial() {   # droidcrate serial sim|box|native [--instance N] [--profile P]
   done
   case "$backend" in
     sim) sim_start_adbd "$inst" ;;
-    box) box_start "$inst" "$profile" ;;
+    box) no_box ;;
     native) native_start "$inst" "$profile" ;;
-    *) die "usage: droidcrate serial sim|box|native [--instance N]" ;;
+    *) die "usage: droidcrate serial sim|native [--instance N]" ;;
   esac
 }
 
-cmd_test() {   # run connected tests: unannotated on sim, annotated on box (or native)
-  local gradle="./gradlew" task="connectedDebugAndroidTest" only="" full="box"
+cmd_test() {   # run connected tests: unannotated on sim, annotated on native
+  local gradle="./gradlew" task="connectedDebugAndroidTest" only=""
   while [[ $# -gt 0 ]]; do
     case "$1" in
       --annotation) ANNOTATION="$2"; shift 2 ;;
       --task) task="$2"; shift 2 ;;
-      --only) only="$2"; shift 2 ;;    # sim|box|native
-      --native) full="native"; shift ;;
+      --only) only="$2"; shift 2 ;;    # sim|native
+      --native) shift ;;               # the default
       *) die "unknown flag $1" ;;
     esac
   done
   [[ -x "$gradle" ]] || die "run from your project root (no ./gradlew here)"
   [[ -n "$ANNOTATION" ]] || die "set --annotation com.your.pkg.NeedsFullAndroid (or DROIDCRATE_ANNOTATION)"
-  local rc_sim=skipped rc_full=skipped serial
-  case "$only" in ""|sim) ;; box|native) full="$only" ;; *) die "--only takes sim, box or native" ;; esac
+  local rc_sim=skipped rc_native=skipped serial
+  case "$only" in ""|sim|native) ;; box) no_box ;; *) die "--only takes sim or native" ;; esac
+  [[ "$only" == sim ]] || need_engine   # before the tests on sim, not after them
 
-  if [[ "$only" != "$full" ]]; then
+  if [[ "$only" != native ]]; then
     serial="$(sim_start_adbd t-sim)"
     log "sim: tests WITHOUT @${ANNOTATION##*.} on $serial"
     ANDROID_SERIAL="$serial" "$gradle" "$task" \
       "-Pandroid.testInstrumentationRunnerArguments.notAnnotation=$ANNOTATION" && rc_sim=pass || rc_sim=FAIL
   fi
-  if [[ "$only" != "sim" ]]; then
-    serial="$("${full}_start" "t-$full" phone)" || exit 2
-    log "$full: tests WITH @${ANNOTATION##*.} on $serial"
+  if [[ "$only" != sim ]]; then
+    serial="$(native_start t-native phone)" || exit 2
+    log "native: tests WITH @${ANNOTATION##*.} on $serial"
     ANDROID_SERIAL="$serial" "$gradle" "$task" \
-      "-Pandroid.testInstrumentationRunnerArguments.annotation=$ANNOTATION" && rc_full=pass || rc_full=FAIL
+      "-Pandroid.testInstrumentationRunnerArguments.annotation=$ANNOTATION" && rc_native=pass || rc_native=FAIL
   fi
-  log "results: sim=$rc_sim $full=$rc_full"
-  [[ "$rc_sim $rc_full" != *FAIL* ]]
+  log "results: sim=$rc_sim native=$rc_native"
+  [[ "$rc_sim $rc_native" != *FAIL* ]]
 }
 
 leading_flags() {   # leading_flags <default backend> "$@": sets inst, backend and flags_n (how many arguments that took)
@@ -605,25 +423,26 @@ leading_flags() {   # leading_flags <default backend> "$@": sets inst, backend a
   while [[ $# -gt 0 ]]; do
     case "$1" in
       --instance) [[ $# -ge 2 ]] || die "--instance needs a name"; inst="$2"; shift 2 ;;
-      --sim|--box|--native) backend="${1#--}"; shift ;;
+      --sim|--native) backend="${1#--}"; shift ;;
+      --box) no_box ;;
       *) break ;;
     esac
   done
   flags_n=$(( n - $# ))
 }
 
-cmd_shell_like() {   # screenshot / input / logcat / location on the box, or on the backend named by a flag
+cmd_shell_like() {   # screenshot / input / logcat / location on native, or on sim with --sim
   local sub="$1"; shift
   local inst backend flags_n
-  leading_flags box "$@"; shift "$flags_n"
+  leading_flags native "$@"; shift "$flags_n"
   if [[ "$backend" == "sim" ]]; then apksim "$sub" "$@"; return; fi
-  local serial; serial="$("${backend}_serial" "$inst")"
+  local serial; serial="$(native_serial "$inst")"
   adb connect "$serial" >/dev/null 2>&1 || true   # in case the adb server restarted and dropped it
   case "$sub" in
     screenshot) adb -s "$serial" exec-out screencap -p >"${1:-screenshot.png}"; echo "${1:-screenshot.png}" ;;
     input)      adb -s "$serial" shell input "$@" ;;
     logcat)     adb -s "$serial" logcat "$@" ;;
-    location)   # droidcrate location <lat> <lng>: feeds a mock "gps" provider (redroid has no real one)
+    location)   # droidcrate location <lat> <lng>: feeds a mock "gps" provider (there is no real one)
                 [[ $# -eq 2 ]] || die "usage: droidcrate location <lat> <lng>"
                 # the shell may only add test providers once it holds the mock_location app-op
                 adb -s "$serial" shell appops set com.android.shell android:mock_location allow
@@ -635,40 +454,29 @@ cmd_shell_like() {   # screenshot / input / logcat / location on the box, or on 
   esac
 }
 
-cmd_network() {   # droidcrate network off|on [--instance N] [--native]: take an instance offline and back
+cmd_network() {   # droidcrate network off|on [--instance N]: take an instance offline and back
   local want="${1:-}" state inst backend flags_n; shift || true
-  leading_flags box "$@"
-  case "$want" in off) state=down ;; on) state=up ;; *) die "usage: droidcrate network off|on [--instance N] [--native]" ;; esac
+  leading_flags native "$@"
+  case "$want" in off) state=down ;; on) state=up ;; *) die "usage: droidcrate network off|on [--instance N]" ;; esac
   [[ "$backend" != sim ]] || die "droidsim can't go offline"
-  if [[ "$backend" == native ]]; then   # adb stays connected: the Mac's localhost isn't part of that network
-    need_engine
-    native_running "$inst" || die "no running native instance '$inst'"
-    "$ENGINE" --instance "$(native_dir "$inst")" ip link set eth0 "$state" || die "could not switch the network $want"
-    log "native '$inst' network $want"; return
-  fi
-  # Android sees redroid's network as Ethernet, so `svc wifi/data` can't touch it; flip eth0 from the VM.
-  # adb rides on the same link, so it drops while offline and is reconnected below.
-  lima sudo docker exec "droidcrate-$inst" ip link set eth0 "$state" || die "no running box '$inst'"
-  if [[ "$state" == up ]]; then
-    local serial t=0; serial="$(box_serial "$inst")"
-    adb disconnect "$serial" >/dev/null 2>&1 || true
-    until adb connect "$serial" 2>/dev/null | grep -q "connected"; do
-      sleep 1; t=$((t+1)); [[ $t -ge 30 ]] && die "adb did not reconnect to $serial"
-    done
-  fi
-  log "box '$inst' network $want"
+  # Android sees its network as Ethernet, so `svc wifi/data` can't touch it. adb stays connected: the Mac's
+  # localhost isn't part of that network.
+  need_engine
+  native_running "$inst" || die "no running native instance '$inst'"
+  "$ENGINE" --instance "$(native_dir "$inst")" ip link set eth0 "$state" || die "could not switch the network $want"
+  log "native '$inst' network $want"
 }
 
-cmd_netcheck() {   # droidcrate netcheck [--instance N] [--native]: find the hop where Android's internet stops
+cmd_netcheck() {   # droidcrate netcheck [--instance N]: find the hop where Android's internet stops
   local inst backend flags_n probe="connectivitycheck.gstatic.com" code dns line proxy problems=0
   local url="https://$probe/generate_204" serial
-  leading_flags box "$@"
+  leading_flags native "$@"
   [[ "$backend" != sim ]] || die "droidsim uses the Mac's network directly; there is nothing to check"
   pass() { echo "  ok    $*"; }
   fail() { echo "  FAIL  $*"; problems=$((problems+1)); }
   info() { echo "  --    $*"; }
 
-  echo "droidcrate netcheck ($backend '$inst')"
+  echo "droidcrate netcheck (native '$inst')"
   echo "Mac"
   code="$(curl -sS -m 8 -o /dev/null -w '%{http_code}' "$url" 2>/dev/null || true)"
   [[ "$code" == 204 ]] && pass "HTTPS to $probe" || fail "HTTPS to $probe from the Mac (got ${code:-no answer}): fix the Mac's own connection first"
@@ -680,29 +488,22 @@ cmd_netcheck() {   # droidcrate netcheck [--instance N] [--native]: find the hop
     END { if (on && h) print h ":" p; else if (pac && u) print "PAC " u }' || true)"
   [[ -n "$proxy" ]] && info "the Mac uses a proxy: $proxy" || info "the Mac uses no HTTP proxy"
 
-  if [[ "$backend" == box ]]; then
-    echo "VM ($VM_NAME)"
-    box_vm_running || { fail "VM is not running (droidcrate up)"; return 1; }
-    lima getent hosts "$probe" >/dev/null 2>&1 && pass "DNS lookup of $probe" || fail "the VM can't resolve $probe"
-    code="$(lima curl -sS -m 8 -o /dev/null -w '%{http_code}' "$url" 2>/dev/null || true)"
-    [[ "$code" == 204 ]] && pass "HTTPS to $probe" || fail "HTTPS to $probe from the VM (got ${code:-no answer})"
-    # the box image comes from Docker Hub; its registry answers 401 to anonymous requests
-    code="$(lima curl -sS -m 8 -o /dev/null -w '%{http_code}' https://registry-1.docker.io/v2/ 2>/dev/null || true)"
-    [[ "$code" == 401 || "$code" == 200 ]] && pass "Docker Hub (where the box image comes from)" \
-      || fail "the VM can't reach Docker Hub (got ${code:-no answer}); a VPN or proxy may block it, so download the box image once off the VPN"
+  if ! ENGINE="$(find_engine)" || [[ ! -e "$(engine_home "$ENGINE")/rootfs.ready" ]]; then
+    # Android comes from Docker Hub; its registry answers 401 to anonymous requests
+    code="$(curl -sS -m 8 -o /dev/null -w '%{http_code}' https://registry-1.docker.io/v2/ 2>/dev/null || true)"
+    [[ "$code" == 401 || "$code" == 200 ]] && pass "Docker Hub (where 'droidcrate up' gets Android)" \
+      || fail "can't reach Docker Hub (got ${code:-no answer}); a VPN or proxy may block it, so run 'droidcrate up' once off the VPN"
+    fail "the native backend isn't installed (droidcrate up)"; return 1
   fi
 
-  echo "Android ($backend '$inst')"
-  serial="$("${backend}_serial" "$inst")"
-  if ! "${backend}_running" "$inst" || ! adb connect "$serial" 2>/dev/null | grep -q connected; then
-    fail "$backend '$inst' is not running (droidcrate serial $backend)"; return 1
+  echo "Android (native '$inst')"
+  serial="$(native_serial "$inst")"
+  if ! native_running "$inst" || ! adb connect "$serial" 2>/dev/null | grep -q connected; then
+    fail "native '$inst' is not running (droidcrate serial native)"; return 1
   fi
   dns="$(adb -s "$serial" shell dumpsys connectivity 2>/dev/null | grep -m1 -oE 'DnsAddresses: \[[^]]*\]' | tr -d '/' || true)"
   info "${dns:-DnsAddresses: unknown}"
   [[ "$dns" != *10.0.2.3* ]] || info "10.0.2.3 is the engine's: it asks the DNS server the Mac uses at the moment"
-  if [[ "$dns" == *8.8.8.8* && -z "${DROIDCRATE_DNS:-}" ]]; then
-    fail "Android still uses 8.8.8.8 (box started by droidcrate 0.1.0): 'droidcrate serial box' restarts it with the VM's DNS"
-  fi
   line="$(adb -s "$serial" shell "ping -c 1 -W 3 $probe 2>&1 | head -1" 2>/dev/null | tr -d '\r' || true)"
   [[ "$line" == PING* ]] && pass "DNS lookup of $probe" || fail "Android can't resolve $probe ($line)"
   line="$(adb -s "$serial" shell dumpsys connectivity 2>/dev/null | grep -m1 'NetworkAgentInfo{network{' || true)"
@@ -714,15 +515,15 @@ cmd_netcheck() {   # droidcrate netcheck [--instance N] [--native]: find the hop
   if [[ $problems -gt 0 ]]; then
     echo
     echo "If Android can't resolve names, point it at a DNS server your network allows:"
-    echo "  DROIDCRATE_DNS=<ip> droidcrate serial $backend        (Android restarts with the new setting)"
+    echo "  DROIDCRATE_DNS=<ip> droidcrate serial native        (Android restarts with the new setting)"
     echo "If your network only lets traffic out through a proxy, give Android the proxy:"
-    echo "  DROIDCRATE_PROXY=host:port droidcrate serial $backend   (or DROIDCRATE_PROXY_PAC=<url>)"
+    echo "  DROIDCRATE_PROXY=host:port droidcrate serial native   (or DROIDCRATE_PROXY_PAC=<url>)"
     return 1
   fi
   echo "all good"
 }
 
-instance_and_backend() {   # instance_and_backend "$@": [instance] with --instance/--box/--sim/--native before or after it
+instance_and_backend() {   # instance_and_backend "$@": [instance] with --instance/--sim/--native before or after it
   local flags_n name=""
   leading_flags "" "$@"; shift "$flags_n"     # backend stays empty if none is named
   if [[ $# -gt 0 && "$1" != --* ]]; then
@@ -733,62 +534,40 @@ instance_and_backend() {   # instance_and_backend "$@": [instance] with --instan
   [[ $# == 0 ]] || die "unexpected '$1'"
 }
 
-cmd_logs() {   # redroid's init logs to the VM kernel log, not container stdout, so show both
-  local inst backend; instance_and_backend "$@"
-  if [[ "$backend" == native ]]; then
-    local dir; dir="$(native_dir "$inst")"
-    [[ -d "$dir" ]] || die "no native instance '$inst' (see: droidcrate status)"
-    echo "--- engine:"; cat "$dir.log" 2>/dev/null || true; tail -40 "$dir/run/engine.log" 2>/dev/null || true
-    echo "--- Linux log, with Android's init (last 40 lines):"; tail -40 "$dir/run/kmsg" 2>/dev/null || true
-    return
-  fi
+cmd_logs() {   # droidcrate logs [instance] [--sim]
+  local inst backend dir; instance_and_backend "$@"
   if [[ "$backend" == sim ]]; then tail -40 "$STATE_DIR/sim-$inst.log" 2>/dev/null || die "no log of sim '$inst'"; return; fi
-  local name="droidcrate-$inst"
-  lima sudo docker inspect -f '{{.Name}}: {{.State.Status}} (exit {{.State.ExitCode}}, started {{.State.StartedAt}})' "$name" \
-    || die "no container $name (see: droidcrate status)"
-  lima sudo docker logs --tail 50 "$name" 2>&1
-  echo "--- VM kernel log (last 40 lines):"
-  lima sudo dmesg | tail -40
+  dir="$(native_dir "$inst")"
+  [[ -d "$dir" ]] || die "no native instance '$inst' (see: droidcrate status)"
+  echo "--- engine:"; cat "$dir.log" 2>/dev/null || true; tail -40 "$dir/run/engine.log" 2>/dev/null || true
+  echo "--- Linux log, with Android's init (last 40 lines):"; tail -40 "$dir/run/kmsg" 2>/dev/null || true
 }
 
-cmd_window() {   # a controllable window on a running instance, until it is closed
+cmd_window() {   # a window on a running instance, until it is closed
   local inst backend flags_n
-  leading_flags box "$@"
-  case "$backend" in
-    native) need_engine
-            native_running "$inst" || die "no running native instance '$inst' (droidcrate serial native starts it)"
-            "$ENGINE" window "$(native_dir "$inst")" --title "droidcrate $inst" ;;
-    box)    need scrcpy "Install with: brew install scrcpy"
-            scrcpy -s "$(box_serial "$inst")" --window-title "droidcrate $inst" ;;
-    *)      die "droidsim opens its own window (droidcrate run app.apk --sim)" ;;
-  esac
+  leading_flags native "$@"
+  [[ "$backend" != sim ]] || die "droidsim opens its own window (droidcrate run app.apk --sim)"
+  need_engine
+  native_running "$inst" || die "no running native instance '$inst' (droidcrate serial native starts it)"
+  "$ENGINE" window "$(native_dir "$inst")" --title "droidcrate $inst"
 }
 
-cmd_stop() {   # droidcrate stop [instance] [--sim|--box|--native]: without a flag, on every backend
+cmd_stop() {   # droidcrate stop [instance] [--sim|--native]: without a flag, on both backends
   local inst backend; instance_and_backend "$@"
   if [[ -n "$backend" ]]; then "${backend}_stop" "$inst"
-  else sim_stop "$inst"; box_stop "$inst"; native_stop "$inst"; fi
+  else sim_stop "$inst"; native_stop "$inst"; fi
 }
 
 cmd_down() {
-  [[ $# == 0 ]] || die "'down' takes no arguments; it stops every instance and the VM"
+  [[ $# == 0 ]] || die "'down' takes no arguments; it stops every instance"
   local d
   for d in "$STATE_DIR"/native/*/; do [[ -d "$d" ]] && native_stop "$(basename "$d")"; done
   for f in "$STATE_DIR"/sim-*.pid; do [[ -f "$f" ]] && kill_tree "$(cat "$f")" && rm -f "$f"; done
-  if limactl list -q 2>/dev/null | grep -qx "$VM_NAME"; then limactl stop "$VM_NAME"; fi
-  log "stopped everything (VM disk kept; 'limactl delete $VM_NAME' to remove it)"
+  log "stopped everything (the instances keep their data)"
 }
 
 cmd_status() {
   echo "droidcrate $VERSION"
-  if [[ "$CAMERA" == 0 ]]; then echo "image: $BOX_IMAGE (no camera)"; else echo "image: $BOX_IMAGE + droidcrate camera HAL"; fi
-  if command -v limactl >/dev/null 2>&1 && limactl list -q 2>/dev/null | grep -qx "$VM_NAME"; then
-    echo "vm: $(limactl list --format '{{.Status}}' "$VM_NAME")"
-    [[ "$(limactl list --format '{{.Status}}' "$VM_NAME")" == "Running" ]] && \
-      lima sudo docker ps --filter name=droidcrate- --format '  box {{.Names}}  {{.Status}}  {{.Ports}}'
-  else
-    echo "vm: not created (run: droidcrate up)"
-  fi
   for f in "$STATE_DIR"/sim-*.pid; do
     [[ -f "$f" ]] || continue
     local n; n="$(basename "$f" .pid)"; n="${n#sim-}"
@@ -801,6 +580,7 @@ cmd_status() {
       local i; i="$(basename "$f")"
       native_running "$i" && echo "  native $i  $(native_serial "$i")"
     done
+  else echo "engine: not installed (run: droidcrate up)"
   fi
   return 0
 }
@@ -809,49 +589,39 @@ cmd_doctor() {
   local ok=1
   check() { if eval "$2" >/dev/null 2>&1; then echo "  ok   $1"; else echo "  MISS $1  -> $3"; ok=0; fi; }
   echo "droidcrate doctor"
-  check "Apple Silicon"       '[[ "$(uname -m)" == arm64 ]]'          "box backend needs an arm64 Mac"
-  check "limactl"             'command -v limactl'                     "brew install lima"
+  check "Apple Silicon"       '[[ "$(uname -m)" == arm64 ]]'          "droidcrate needs an arm64 Mac"
+  check "macOS 14.4 or newer" '[[ "$(printf "14.4\n%s\n" "$(sw_vers -productVersion)" | sort -V | head -1)" == 14.4 ]]' "the native backend needs it"
+  check "Apple's command line tools" 'xcode-select -p'                 "xcode-select --install"
   check "adb"                 'command -v adb'                         "brew install --cask android-platform-tools"
   check "android CLI (sim)"   'command -v android'                     "brew install --cask android-cli"
-  check "aapt2 (auto-routing)" '[[ -n "$(find_aapt2)" ]]'               "optional: SDK build-tools (Android Studio > SDK Manager); without it, use --sim/--box"
-  if [[ "$CAMERA" == 0 ]]; then echo "  --   box camera off (DROIDCRATE_CAMERA=0)"
-  else check "box camera HAL" 'camera_files_present' "reinstall droidcrate (files in camera/hal are missing)"; fi
-  check "scrcpy (box window)" 'command -v scrcpy'                      "brew install scrcpy"
-  if ! limactl list -q 2>/dev/null | grep -qx "$VM_NAME"; then
-    echo "  --   VM '$VM_NAME' not created yet (droidcrate up creates it)"
-  elif [[ "$(limactl list --format '{{.Status}}' "$VM_NAME" 2>/dev/null)" != Running ]]; then
-    echo "  --   VM '$VM_NAME' is stopped (droidcrate up starts it)"
-  else
-    check "VM binder module"  'lima lsmod | grep -q binder_linux'      "limactl shell $VM_NAME -- sudo modprobe binder_linux devices=binder,hwbinder,vndbinder"
-  fi
+  check "aapt2 (auto-routing)" '[[ -n "$(find_aapt2)" ]]'               "optional: SDK build-tools (Android Studio > SDK Manager); without it, use --sim/--native"
   local e
   if ! e="$(find_engine)"; then
     if [[ -n "$ENGINE" ]]; then echo "  MISS native engine  -> DROIDCRATE_ENGINE=$ENGINE isn't a program"; ok=0
-    else echo "  --   native backend not installed (optional: droidcrate up --native)"; fi
+    else echo "  --   native backend not installed yet (droidcrate up installs it)"; fi
   elif [[ -e "$(engine_home "$e")/rootfs.ready" ]]; then echo "  ok   native engine"
-  else echo "  --   native engine has no Android files yet (droidcrate up --native copies them from the box)"; fi
+  else echo "  --   native engine has no Android files yet (droidcrate up downloads them)"; fi
   [[ $ok -eq 1 ]]
 }
 
 usage() {
   cat <<EOF
-droidcrate $VERSION: run Android apps locally without the emulator
+droidcrate $VERSION: run Android apps locally, without the emulator and without a VM
 
-  droidcrate up                       create/start the Linux VM for the box backend
-  droidcrate up --native [--accept-eula]  install or update the native backend (closed source, own license)
-  droidcrate run app.apk [opts]       run an APK (auto-picks backend)
-      --sim | --box | --native      force a backend (native: real Android without a VM, experimental)
-      --needs gms,permissions,...   route to box (real Android) for these features
+  droidcrate up                       install or update the native backend (downloads Android once, 694 MB)
+  droidcrate run app.apk [opts]       run an APK (auto-picks the backend)
+      --sim | --native              force a backend (sim: fast; native: real Android, experimental)
+      --needs permissions,...       route to native for features that sim can't do
       --headless --timeout S --instance N --profile phone|tablet|... --fresh
-  droidcrate serial sim|box|native    start a device, print its adb serial
-  droidcrate test --annotation FQCN   tests without FQCN on sim, tests with FQCN on box (--native: on native)
-  droidcrate screenshot|input|logcat|location [--instance N] [--sim|--native] ...
-  droidcrate network off|on [--instance N] [--native]  take an instance offline / back online
-  droidcrate netcheck [--instance N] [--native]  check Android's internet hop by hop (Mac, VM, Android)
-  droidcrate window [--instance N] [--native]    open a controllable window (box: scrcpy, native: its own)
-  droidcrate logs [instance] [--native]  container state + VM kernel log, or the engine's logs
-  droidcrate stop [instance] [--sim|--box|--native]  stop one instance (without a flag: on every backend)
-  droidcrate down                     stop all instances and the VM
+  droidcrate serial sim|native        start a device, print its adb serial
+  droidcrate test --annotation FQCN   tests without FQCN on sim, tests with FQCN on native
+  droidcrate screenshot|input|logcat|location [--instance N] [--sim] ...
+  droidcrate network off|on [--instance N]  take a native instance offline / back online
+  droidcrate netcheck [--instance N]  check native Android's internet hop by hop
+  droidcrate window [--instance N]    open a window on a running native instance
+  droidcrate logs [instance] [--sim]  Android's and the engine's logs
+  droidcrate stop [instance] [--sim|--native]  stop one instance (without a flag: on both backends)
+  droidcrate down                     stop all instances
   droidcrate status | doctor | version
 
 Exit codes for run: 0 ok, 1 crash, 2 couldn't start, 3 ANR, 124 still running at timeout
@@ -861,8 +631,9 @@ EOF
 main() {
   local cmd="${1:-help}"; shift || true
   case "$cmd" in
-    up)        if [[ "${1:-}" == --native ]]; then shift; native_setup "$@"; log "native backend ready"
-               else box_vm_up; box_image >/dev/null; log "VM ready"; fi ;;
+    up)        # --native is what 0.1.7 called it; --accept-eula did something there
+               for a in "$@"; do [[ "$a" == --native || "$a" == --accept-eula ]] || die "usage: droidcrate up"; done
+               native_setup; log "ready" ;;
     run)       cmd_run "$@" ;;
     serial)    cmd_serial "$@" ;;
     test)      cmd_test "$@" ;;

@@ -4,7 +4,7 @@
     python3 bench/charts.py          # writes docs/benchmark-{light,dark}.svg and docs/latency-{light,dark}.svg
 
 Static SVGs for GitHub, which renders them as images (no scripts, so no hover). The numbers are
-also in the README tables and in bench/RESULTS.md. Emphasis colouring: droidcrate's three backends
+also in the README tables and in bench/RESULTS.md. Emphasis colouring: droidcrate's two backends
 in the accent blue, the Android Emulator (the baseline) in gray. Every bar is labelled at its tip,
 so there are no axis ticks. Light and dark variants are served with <picture>.
 """
@@ -26,8 +26,8 @@ THEMES = {
                  ours_track="#1c2c42", base_track="#262a30"),
 }
 FONT = "-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif"
-NAMES = {"sim": "droidcrate sim", "native": "droidcrate native", "box": "droidcrate box", "emu": "Android Emulator"}
-ORDER = ("native", "sim", "box", "emu")
+NAMES = {"sim": "droidcrate sim", "native": "droidcrate native", "emu": "Android Emulator"}
+ORDER = ("native", "sim", "emu")
 
 
 def rows(name):
@@ -129,8 +129,6 @@ def main():
     c, hc = panel(0, y2, cw, "Time until adb works", "seconds · lower is better",
                   [("native", bt("native", "start, existing instance"), True),
                    ("sim", bt("sim", "adbd start (warm instance)"), True),
-                   ("box, VM running", bt("box", "container start, existing /data (VM up)"), True),
-                   ("box, VM stopped", bt("box", "VM cold start to Android (VM + container)"), True),
                    ("emulator, snapshot", bt("emu", "quick boot (snapshot)"), False),
                    ("emulator, cold boot", bt("emu", "cold boot (-no-snapshot-load)"), False)],
                   lambda v: f"{v:.1f}")

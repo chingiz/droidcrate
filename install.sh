@@ -6,9 +6,9 @@
 #
 # What it does (re-run it any time to update):
 #   1. installs the dependencies with Homebrew, skipping any you already have:
-#      lima, scrcpy (formulae), android-platform-tools (adb), android-cli (droidsim) (casks)
+#      android-platform-tools (adb), android-cli (droidsim)
 #   2. puts droidcrate in ~/.droidcrate/src and links it into Homebrew's bin directory
-#   3. runs `droidcrate doctor`; with --up it also creates the VM (a few minutes, ~1.5 GB download)
+#   3. runs `droidcrate doctor`; with --up it also sets up the native backend (a 694 MB download)
 #
 # Env: DROIDCRATE_REPO (owner/name), DROIDCRATE_REF (branch or tag), DROIDCRATE_SRC (install dir)
 set -euo pipefail
@@ -28,7 +28,7 @@ main() {
   for arg in "$@"; do
     case "$arg" in
       --up) up=1 ;;
-      -h|--help) echo "usage: install.sh [--up]   (--up also creates the VM for the box backend)"; return 0 ;;
+      -h|--help) echo "usage: install.sh [--up]   (--up also sets up the native backend, a 694 MB download)"; return 0 ;;
       *) fail "unknown option: $arg" ;;
     esac
   done
@@ -47,11 +47,7 @@ main() {
   ok "Homebrew $("$brew" --version | head -1 | awk '{print $2}')"
 
   step "Installing dependencies"
-  local f c
-  for f in lima scrcpy; do
-    if brew list --formula "$f" >/dev/null 2>&1; then ok "$f (already installed)"
-    else brew install "$f" </dev/null && ok "$f"; fi
-  done
+  local c
   # Casks; skipped when the tool is already on PATH (e.g. adb from Android Studio's SDK)
   for c in android-platform-tools:adb android-cli:android; do
     if command -v "${c#*:}" >/dev/null 2>&1; then ok "${c%%:*} (${c#*:} already on PATH)"
@@ -88,15 +84,15 @@ main() {
   droidcrate doctor || warn "doctor found something missing (see above)"
 
   if [[ $up -eq 1 ]]; then
-    step "Creating the VM for the box backend"
+    step "Setting up the native backend"
     droidcrate up
   fi
 
   echo
   echo "${G}${B}droidcrate $(droidcrate version) is installed.${N}"
-  limactl list -q 2>/dev/null | grep -qx "${DROIDCRATE_VM:-droidcrate}" \
-    || echo "  droidcrate up            # once: create the VM for the box backend (a few minutes)"
-  echo "  droidcrate run app.apk   # run an APK (droidsim, or the box when it needs real Android)"
+  [[ $up -eq 1 ]] \
+    || echo "  droidcrate up            # get or update real Android for the native backend (the first time: 694 MB)"
+  echo "  droidcrate run app.apk   # run an APK (add --native for real Android, --sim for droidsim)"
   echo "  droidcrate help          # everything else"
 }
 

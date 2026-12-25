@@ -1,12 +1,3 @@
-box	VM boot only	10.22	6.58
-box	VM cold start to Android (VM + container)	15.88	16.65
-box	VM boot only	8.21	6.35
-box	VM cold start to Android (VM + container)	14.70	18.33
-box	container start, fresh /data	6.46	14.8
-box	container start, fresh /data	5.82	12.9
-box	container start, existing /data (VM up)	5.34	9.8
-box	container start, existing /data (VM up)	5.72	10.8
-box	container start, existing /data (VM up)	6.36	11.8
 sim	adbd start (warm instance)	1.18	0.38
 sim	adbd start (warm instance)	0.60	0.36
 sim	adbd start (warm instance)	0.62	0.34

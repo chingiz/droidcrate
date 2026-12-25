@@ -28,21 +28,6 @@ sim	offline_toggle	FAIL	0.62	java.lang.AssertionError: app never saw its network
 sim	permission_revoke	FAIL	0.50	java.lang.AssertionError: ACCESS_FINE_LOCATION still granted after pm revoke expected:<-1> but was:<0>
 sim	permission_dialog	FAIL	11.53	java.lang.AssertionError: no permission dialog appeared (events: [ProbePermissionActivity onPause, ProbePermissionActivity onStop, ProbePermissionActivity onDestroy])
 sim	tablet_size	FAIL	0.49	java.lang.AssertionError: smallestScreenWidthDp=411 after wm size 1600x2560, density 320 (want >= 600)
-box	sanity	PASS	0.39	
-box	gms	FAIL	0.38	java.lang.AssertionError: com.google.android.gms is not installed
-box	compose_click	PASS	1.73	
-box	webview_in_test	PASS	0.49	
-box	uiautomator_cross_pkg	PASS	2.02	
-box	multiprocess	PASS	0.70	
-box	camera	PASS	0.41	
-box	mock_location	PASS	5.73	
-box	lifecycle_stop	PASS	1.02	
-box	deep_link	PASS	0.42	
-box	deep_link_with_pkg	PASS	0.44	
-box	offline_toggle	PASS	0.42	
-box	permission_revoke	PASS	0.42	
-box	permission_dialog	PASS	2.42	
-box	tablet_size	PASS	0.42	
 native	sanity	PASS	0.66	
 native	gms	FAIL	0.48	java.lang.AssertionError: com.google.android.gms is not installed
 native	compose_click	PASS	1.61	

@@ -2,10 +2,10 @@ package com.example.testing // change to your package, then pass this FQCN to `d
 
 /**
  * Marks instrumented tests that need real Android, not droidsim:
- * Google Play services, runtime-permission dialogs, deep links,
+ * runtime-permission dialogs, deep links, WebView, several processes,
  * cross-package UI Automator, network toggles, background/lifecycle.
  *
- * `droidcrate test` runs these on the box backend (redroid) and everything else on droidsim.
+ * `droidcrate test` runs these on the native backend and everything else on droidsim.
  * Put it on a test method or a whole test class.
  */
 @Retention(AnnotationRetention.RUNTIME)

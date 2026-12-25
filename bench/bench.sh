@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# bench/bench.sh <sim|box|native|emu> [boot|perf|limits|all]
+# bench/bench.sh <sim|native|emu> [boot|perf|limits|all]
 #
 # Benchmarks one backend and runs the droidsim-limitation probes on it.
 #   boot    time from command to a usable adb serial (several variants per backend)
@@ -27,7 +27,7 @@ OUT="${BENCH_OUT:-$HERE/results}"; LOGS="$OUT/logs"
 mkdir -p "$LOGS"
 
 backend="${1:-}"; what="${2:-all}"
-case "$backend" in sim|box|native|emu) ;; *) echo "usage: bench.sh sim|box|native|emu [boot|perf|limits|all]" >&2; exit 2 ;; esac
+case "$backend" in sim|native|emu) ;; *) echo "usage: bench.sh sim|native|emu [boot|perf|limits|all]" >&2; exit 2 ;; esac
 [[ -f "$APK" && -f "$TEST_APK" ]] || { echo "build first: (cd $PROJECT && ./gradlew :app:assembleDebug :app:assembleDebugAndroidTest)" >&2; exit 2; }
 
 # ---------- helpers ----------
@@ -138,49 +138,7 @@ sim_boot() {
   done
 }
 
-# ---------- box (redroid in Lima, through droidcrate) ----------
-BOX_SERIAL=127.0.0.1:5606
-lima_() { limactl shell droidcrate -- "$@"; }
-box_start() { "$DROIDCRATE" serial box; }
-box_stop()  { adb disconnect "$BOX_SERIAL" >/dev/null 2>&1; lima_ sudo docker rm -f droidcrate-a1 >/dev/null 2>&1; }
-box_pids()  {
-  pgrep -f "com.apple.Virtualization.VirtualMachine"
-  pgrep -f "limactl.*hostagent.*droidcrate"
-}
-box_location() { "$DROIDCRATE" location 52.2297 21.0122 >/dev/null; }
-box_kill_app() { sh_ am force-stop "$PKG" >/dev/null 2>&1; }
-box_net() {   # Android sees eth0 as Ethernet (svc wifi/data can't touch it); droidcrate flips the link
-  if [[ "$1" == enable ]]; then "$DROIDCRATE" network on; else "$DROIDCRATE" network off; fi
-}
-box_disk() {
-  perf_row disk_vm_mb "$(du -sm "$HOME/.lima/droidcrate" | cut -f1)"
-  perf_row disk_image_mb "$(lima_ sudo docker image inspect -f '{{.Size}}' "${DROIDCRATE_IMAGE:-redroid/redroid:15.0.0_64only-latest}" | awk '{ print int($1 / 1048576) }')"
-  perf_row disk_instance_mb "$(lima_ sudo du -sm /var/lib/docker/volumes/droidcrate-a1-data | cut -f1)"
-}
-box_boot() {
-  local i t c
-  # VM cold start: VM stopped -> usable Android
-  for (( i = 1; i <= 2; i++ )); do
-    box_stop; limactl stop droidcrate >/dev/null 2>&1
-    t="$(now)"; "$DROIDCRATE" up 2>/dev/null; boot_row "VM boot only" "$(since "$t")" "$(pids_cpu)"
-    SERIAL="$(box_start 2>/dev/null)"
-    boot_row "VM cold start to Android (VM + container)" "$(since "$t")" "$(pids_cpu)"
-  done
-  # fresh /data volume (first boot of an instance)
-  for (( i = 1; i <= 2; i++ )); do
-    box_stop; lima_ sudo docker volume rm droidcrate-a1-data >/dev/null 2>&1
-    c="$(pids_cpu)"; t="$(now)"; SERIAL="$(box_start 2>/dev/null)"
-    boot_row "container start, fresh /data" "$(since "$t")" "$(cpu_delta "$c" "$(pids_cpu)")"
-  done
-  # existing /data volume, VM already up (the normal case)
-  for (( i = 1; i <= RUNS; i++ )); do
-    box_stop
-    c="$(pids_cpu)"; t="$(now)"; SERIAL="$(box_start 2>/dev/null)"
-    boot_row "container start, existing /data (VM up)" "$(since "$t")" "$(cpu_delta "$c" "$(pids_cpu)")"
-  done
-}
-
-# ---------- native (droidcrate-engine, no VM, through droidcrate) ----------
+# ---------- native (droidcrate-engine, through droidcrate) ----------
 # An instance of its own, so that starting it afresh deletes nobody's data.
 NATIVE=bench NATIVE_DIR="${DROIDCRATE_STATE:-$HOME/.droidcrate}/native/bench"
 native_start()    { "$DROIDCRATE" serial native --instance "$NATIVE"; }
@@ -261,7 +219,6 @@ emu_boot() {
 ensure_up() {
   case "$backend" in
     sim) SERIAL="$(sim_start)" ;;
-    box) SERIAL="$(box_start 2>/dev/null)" ;;
     native) SERIAL="$(native_start 2>/dev/null)" ;;
     emu) if adb -s "$EMU_SERIAL" get-state >/dev/null 2>&1; then SERIAL="$EMU_SERIAL"; else SERIAL="$(emu_start)"; fi ;;
   esac
@@ -306,14 +263,11 @@ run_perf() {
   perf_row idle_cpu_pct_of_one_core "$(perl -e 'printf "%.1f", ($ARGV[1] - $ARGV[0]) / 30 * 100' "$cpu0" "$cpu1")"
   # shellcheck disable=SC2086
   perf_row idle_mem_footprint_mb "$(footprint_mb $pids)"
-  # what Android itself uses, seen from inside (droidsim has no guest: its host footprint is everything)
-  case "$backend" in
-    box) perf_row guest_vm_used_mb "$(lima_ free -m | awk '/^Mem:/ { print $3 }')"
-         perf_row guest_container_mb "$(lima_ sudo docker stats --no-stream --format '{{.MemUsage}}' droidcrate-a1 \
-           | awk '{ v = $1; m = 1; if (v ~ /GiB/) m = 1024; if (v ~ /KiB/) m = 1 / 1024; sub(/[A-Za-z]+/, "", v); printf "%d", v * m }')" ;;
-    emu) perf_row guest_android_used_mb "$(sh_ cat /proc/meminfo | tr -d '\r' \
-           | awk '/^MemTotal/ { t = $2 } /^MemAvailable/ { a = $2 } END { printf "%d", (t - a) / 1024 }')" ;;
-  esac
+  # what Android itself uses, seen from inside its VM
+  if [[ "$backend" == emu ]]; then
+    perf_row guest_android_used_mb "$(sh_ cat /proc/meminfo | tr -d '\r' \
+      | awk '/^MemTotal/ { t = $2 } /^MemAvailable/ { a = $2 } END { printf "%d", (t - a) / 1024 }')"
+  fi
   "${backend}_disk"
 }
 

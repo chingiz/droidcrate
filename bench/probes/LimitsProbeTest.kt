@@ -111,7 +111,7 @@ class LimitsProbeTest {
     }
 
     // 4. Cross-package UI Automator: after HOME, UI Automator must see another package's UI
-    //    (launcherPackageName isn't trusted: redroid reports Settings' FallbackHome there)
+    //    (launcherPackageName isn't trusted: native reports Settings' FallbackHome there)
     @Test fun uiAutomatorSeesLauncher() {
         val device = UiDevice.getInstance(instr)
         device.pressHome()
