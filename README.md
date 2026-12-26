@@ -15,7 +15,7 @@
   <img alt="macOS on Apple Silicon" src="https://img.shields.io/badge/macOS-Apple%20Silicon-111?logo=apple&logoColor=white">
   <img alt="No virtual machine" src="https://img.shields.io/badge/virtual%20machine-none-257de0">
   <img alt="Android 15" src="https://img.shields.io/badge/Android-15-3ddc84?logo=android&logoColor=white">
-  <img alt="Version 0.3.0, experimental" src="https://img.shields.io/badge/version-0.3.0%20experimental-e8912d">
+  <img alt="Version 0.3.1, experimental" src="https://img.shields.io/badge/version-0.3.1%20experimental-e8912d">
   <a href="#license"><img alt="License: Apache 2.0, engine free for personal use" src="https://img.shields.io/badge/license-Apache%202.0%20%2B%20personal%20use%20engine-d22128"></a>
 </p>
 

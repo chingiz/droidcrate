@@ -8,7 +8,7 @@
 #   0 ok/exited, 1 app crashed, 2 could not start, 3 ANR, 124 still running at timeout (launch-check pass)
 set -euo pipefail
 
-VERSION="0.3.0"
+VERSION="0.3.1"
 SCRIPT_DIR="$(src="${BASH_SOURCE[0]}"
   while [[ -L "$src" ]]; do   # follow symlinks (brew / install.sh link the CLI into a bin dir)
     dir="$(cd "$(dirname "$src")" && pwd)"; src="$(readlink "$src")"; [[ "$src" == /* ]] || src="$dir/$src"
@@ -70,6 +70,11 @@ apk_package() {
   die "can't read package name from $apk (install Android SDK build-tools, or pass --package)"
 }
 
+holds() {   # ... | holds <options and pattern for grep>: whether the input has it
+  # Not `| grep -q`: that stops reading at the first match, the other side fails, and with pipefail so does the whole test.
+  local text; text="$(cat)"; grep -q "$@" <<<"$text"
+}
+
 find_aapt2() {
   command -v aapt2 2>/dev/null && return
   local sdk="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-$HOME/Library/Android/sdk}}"
@@ -83,7 +88,7 @@ apk_uses_gms() {
   aapt="$(find_aapt2 || true)"
   [[ -z "$aapt" ]] && return 1
   "$aapt" dump xmltree --file AndroidManifest.xml "$apk" 2>/dev/null \
-    | grep -qE 'com\.google\.android\.(gms\.version|geo\.API_KEY)|com\.google\.firebase'
+    | holds -E 'com\.google\.android\.(gms\.version|geo\.API_KEY)|com\.google\.firebase'
 }
 
 proxy_args() {   # proxy_args <the Mac's address, as Android sees it>: DROIDCRATE_PROXY* as boot args
@@ -106,7 +111,7 @@ proxy_args() {   # proxy_args <the Mac's address, as Android sees it>: DROIDCRAT
 
 wait_booted() {   # wait_booted <serial> <command that shows its logs> [pid whose end means it failed]
   local serial="$1" hint="$2" pid="${3:-}" from=$SECONDS
-  until adb connect "$serial" 2>/dev/null | grep -q "connected"; do
+  until adb connect "$serial" 2>/dev/null | holds "connected"; do
     sleep 0.3
     [[ -z "$pid" ]] || kill -0 "$pid" 2>/dev/null || die "Android stopped while it was starting (see: $hint)"
     (( SECONDS - from < BOOT_TIMEOUT )) || die "adb could not connect to $serial (see: $hint)"
@@ -262,7 +267,7 @@ native_start() {   # native_start <instance> <profile> [fresh]
 
 window_open() {   # whether the window that native_window opened for this instance is still there
   local dir; dir="$(native_dir "$1")"
-  [[ -f "$dir.window.pid" ]] && ps -o command= -p "$(cat "$dir.window.pid")" 2>/dev/null | grep -qF "window $dir "
+  [[ -f "$dir.window.pid" ]] && ps -o command= -p "$(cat "$dir.window.pid")" 2>/dev/null | holds -F "window $dir "
 }
 
 native_window() {   # native_window <instance> <title>: open the engine's window unless one is already open
@@ -403,10 +408,10 @@ cmd_run() {
 
   local start=$SECONDS seen=""
   while :; do
-    if adb -s "$serial" logcat -d -s ActivityManager:E 2>/dev/null | grep -q "ANR in $pkg"; then
+    if adb -s "$serial" logcat -d -s ActivityManager:E 2>/dev/null | holds "ANR in $pkg"; then
       log "ANR in $pkg"; return 3
     fi
-    if adb -s "$serial" logcat -d -b crash 2>/dev/null | grep -q "Process: $pkg"; then
+    if adb -s "$serial" logcat -d -b crash 2>/dev/null | holds "Process: $pkg"; then
       adb -s "$serial" logcat -d -b crash | tail -40 >&2; return 1
     fi
     if adb -s "$serial" shell pidof "$pkg" >/dev/null 2>&1; then seen=1
@@ -579,7 +584,7 @@ cmd_netcheck() {   # droidcrate netcheck [--instance N]: find the hop where Andr
 
   echo "Android (native '$inst')"
   serial="$(native_serial "$inst")"
-  if ! native_running "$inst" || ! adb connect "$serial" 2>/dev/null | grep -q connected; then
+  if ! native_running "$inst" || ! adb connect "$serial" 2>/dev/null | holds connected; then
     fail "native '$inst' is not running (droidcrate serial native)"; return 1
   fi
   dns="$(adb -s "$serial" shell dumpsys connectivity 2>/dev/null | grep -m1 -oE 'DnsAddresses: \[[^]]*\]' | tr -d '/' || true)"

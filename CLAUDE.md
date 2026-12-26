@@ -27,6 +27,7 @@ The user's decisions of 2026-12-25: no VM features. The third backend, box (redr
 - `up --native` and `--accept-eula` are from 0.1.7 and still accepted; `--box` gives a hint
 - Stop droidsim by killing the process tree by PID (`pkill -f` doesn't match it)
 - Works with macOS's bash 3.2 (`/bin/bash -n droidcrate`); keep it shellcheck-clean: `shellcheck -S warning droidcrate`
+- No `... | grep -q` in `droidcrate`: with pipefail it fails if grep stops reading early. Use `... | holds`. Up to 0.3.0 this sent most apps with Google's libraries to sim
 
 ## Releases
 - droidcrate: bump VERSION in `droidcrate` (and the README's badge), tag vX.Y.Z, then set the tag and revision in `Formula/droidcrate.rb`, GitHub release with `--latest`. Public since 2026-12-16, Apache-2.0 since 2026-12-18. It was called droidbox before.
