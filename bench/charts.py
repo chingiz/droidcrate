@@ -133,7 +133,7 @@ def main():
                    ("emulator, cold boot", bt("emu", "cold boot (-no-snapshot-load)"), False)],
                   lambda v: f"{v:.1f}")
     e, he = panel(cw + gap, y2, cw, "Features that work", "of the 15 tested · higher is better",
-                  [(NAMES[k], passed[k], k != "emu") for k in ORDER],
+                  [("native, Google on", passed["native-google"], True)] + [(NAMES[k], passed[k], k != "emu") for k in ORDER],
                   lambda v: f"{v:.0f} / 15", vmax=15, track=True)
     write("benchmark", W, int(y2 + max(hc, he) + 4), a + b + c + e,
           "droidcrate vs the Android Emulator: RAM, CPU, start time and features that work")

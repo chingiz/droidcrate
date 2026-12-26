@@ -14,7 +14,7 @@ emu	permission_revoke	PASS	0.49
 emu	permission_dialog	PASS	3.94	
 emu	tablet_size	PASS	0.64	
 sim	sanity	PASS	0.61	
-sim	gms	FAIL	0.49	java.lang.AssertionError: com.google.android.gms is not installed
+sim	gms	FAIL	0.49	java.lang.AssertionError: Google Play services: SERVICE_INVALID expected:<0> but was:<9>
 sim	compose_click	PASS	0.69	
 sim	webview_in_test	FAIL	0.49	java.lang.AssertionError: WebView failed: android.util.AndroidRuntimeException: android.util.AndroidRuntimeException: android.webkit.WebViewFactory$MissingWebViewPackageException: Failed to load WebView provider: No WebV
 sim	uiautomator_cross_pkg	FAIL	25.68	java.lang.AssertionError: no other app's UI visible after pressHome (current: null)
@@ -28,18 +28,33 @@ sim	offline_toggle	FAIL	0.65	java.lang.AssertionError: app never saw its network
 sim	permission_revoke	FAIL	0.51	java.lang.AssertionError: ACCESS_FINE_LOCATION still granted after pm revoke expected:<-1> but was:<0>
 sim	permission_dialog	FAIL	11.56	java.lang.AssertionError: no permission dialog appeared (events: [ProbePermissionActivity onPause, ProbePermissionActivity onStop, ProbePermissionActivity onDestroy])
 sim	tablet_size	FAIL	0.53	java.lang.AssertionError: smallestScreenWidthDp=411 after wm size 1600x2560, density 320 (want >= 600)
-native	sanity	PASS	0.67	
-native	gms	FAIL	0.48	java.lang.AssertionError: com.google.android.gms is not installed
-native	compose_click	PASS	1.71	
-native	webview_in_test	PASS	1.02	
-native	uiautomator_cross_pkg	PASS	2.08	
-native	multiprocess	PASS	0.65	
-native	camera	PASS	0.57	
-native	mock_location	PASS	5.78	
-native	lifecycle_stop	PASS	1.26	
-native	deep_link	PASS	0.61	
-native	deep_link_with_pkg	PASS	0.60	
-native	offline_toggle	PASS	0.52	
-native	permission_revoke	PASS	0.67	
-native	permission_dialog	PASS	2.39	
-native	tablet_size	PASS	0.48	
+native	sanity	PASS	0.73	
+native	gms	FAIL	0.50	java.lang.AssertionError: Google Play services: SERVICE_INVALID expected:<0> but was:<9>
+native	compose_click	PASS	1.61	
+native	webview_in_test	PASS	0.98	
+native	uiautomator_cross_pkg	PASS	2.12	
+native	multiprocess	PASS	0.71	
+native	camera	PASS	0.68	
+native	mock_location	PASS	5.88	
+native	lifecycle_stop	PASS	1.27	
+native	deep_link	PASS	0.49	
+native	deep_link_with_pkg	PASS	0.48	
+native	offline_toggle	PASS	0.68	
+native	permission_revoke	PASS	0.49	
+native	permission_dialog	PASS	2.28	
+native	tablet_size	PASS	0.63	
+native-google	sanity	PASS	0.76	
+native-google	gms	PASS	0.68	
+native-google	compose_click	PASS	1.47	
+native-google	webview_in_test	PASS	0.93	
+native-google	uiautomator_cross_pkg	PASS	2.10	
+native-google	multiprocess	PASS	0.72	
+native-google	camera	PASS	0.71	
+native-google	mock_location	PASS	5.97	
+native-google	lifecycle_stop	PASS	1.29	
+native-google	deep_link	PASS	0.49	
+native-google	deep_link_with_pkg	PASS	0.48	
+native-google	offline_toggle	PASS	0.71	
+native-google	permission_revoke	PASS	0.50	
+native-google	permission_dialog	PASS	2.28	
+native-google	tablet_size	PASS	0.61	

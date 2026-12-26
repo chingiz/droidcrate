@@ -33,6 +33,8 @@ import androidx.test.uiautomator.Until
 import com.example.testingdroidsim.probe.ProbeLog
 import com.example.testingdroidsim.probe.ProbePermissionActivity
 import com.example.testingdroidsim.probe.ProbeRemoteService
+import com.google.android.gms.common.ConnectionResult
+import com.google.android.gms.common.GoogleApiAvailability
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNotNull
@@ -63,9 +65,10 @@ class LimitsProbeTest {
     @Test fun sanity() = assertEquals("com.example.testingdroidsim", ctx.packageName)
 
     // 1. Google Play services
-    @Test fun gmsInstalled() {
-        val ok = runCatching { ctx.packageManager.getPackageInfo("com.google.android.gms", 0) }.isSuccess
-        assertTrue("com.google.android.gms is not installed", ok)
+    @Test fun gmsUsable() {   // asks Google's own library, as apps do: it also checks who signed them
+        val gms = GoogleApiAvailability.getInstance()
+        val answer = gms.isGooglePlayServicesAvailable(instr.context)
+        assertEquals("Google Play services: " + gms.getErrorString(answer), ConnectionResult.SUCCESS, answer)
     }
 
     // 2a. Runtime permissions: harness ran `pm revoke` first

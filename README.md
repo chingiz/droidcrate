@@ -15,7 +15,7 @@
   <img alt="macOS on Apple Silicon" src="https://img.shields.io/badge/macOS-Apple%20Silicon-111?logo=apple&logoColor=white">
   <img alt="No virtual machine" src="https://img.shields.io/badge/virtual%20machine-none-257de0">
   <img alt="Android 15" src="https://img.shields.io/badge/Android-15-3ddc84?logo=android&logoColor=white">
-  <img alt="Version 0.2.2, experimental" src="https://img.shields.io/badge/version-0.2.2%20experimental-e8912d">
+  <img alt="Version 0.3.0, experimental" src="https://img.shields.io/badge/version-0.3.0%20experimental-e8912d">
   <a href="#license"><img alt="License: Apache 2.0, engine free for personal use" src="https://img.shields.io/badge/license-Apache%202.0%20%2B%20personal%20use%20engine-d22128"></a>
 </p>
 
@@ -32,7 +32,7 @@ droidcrate run app.apk --native    # installs and opens your app
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/benchmark-dark.svg">
-    <img alt="droidcrate vs the Android Emulator. RAM used on the Mac when idle: native 1.7 GB, sim 0.31 GB, emulator 7.1 GB. CPU to run a 15-test suite: native 32, sim 8, emulator 190 core-seconds. Time until adb works: native 5.5 s, sim 0.6 s, emulator 2.8 s from a snapshot or 14.0 s cold. Features that work, of the 15 tested: native 14, sim 3, emulator 15." src="docs/benchmark-light.svg" width="920">
+    <img alt="droidcrate vs the Android Emulator. RAM used on the Mac when idle: native 1.7 GB, sim 0.31 GB, emulator 7.1 GB. CPU to run a 15-test suite: native 32, sim 8, emulator 190 core-seconds. Time until adb works: native 5.5 s, sim 0.6 s, emulator 2.8 s from a snapshot or 14.0 s cold. Features that work, of the 15 tested: native 15 with Google Play services switched on and 14 without, sim 3, emulator 15." src="docs/benchmark-light.svg" width="920">
   </picture>
 </p>
 
@@ -42,12 +42,13 @@ The Android Emulator boots a virtual machine. On a 16 GB Mac it takes about 7 GB
 
 An Apple Silicon Mac has the same kind of CPU as an Android phone, so no VM is needed to run Android's code. droidcrate's **native** backend leaves it out:
 
-- **Real Android.** The real `system_server`, permission dialogs, deep links, WebView, multi-process apps and a camera. It passes 14 of the [15 probes below](#what-each-backend-can-do); the missing one is Google Play services.
+- **Real Android.** The real `system_server`, permission dialogs, deep links, WebView, multi-process apps and a camera. It passes 14 of the [15 probes below](#what-each-backend-can-do), and all 15 with Google Play services switched on.
 - **Light.** 1.7 GB of RAM when idle, against 7.1 GB for the emulator, and about a sixth of its CPU for the same test suite.
 - **Quick.** adb answers after 5.5 seconds, and apps install in less than 0.1 seconds. The emulator needs 14 seconds from cold, or 2.8 from a snapshot.
+- **Google Play services, if you want them.** `droidcrate google on` adds [microG](https://microg.org), the open replacement: push messages, maps, location and Google sign-in ([see below](#google-play-services)).
 - **Works with your tools.** It is an adb device called "droidcrate native", so Android Studio, Gradle and instrumented tests see it like any other.
 
-It is **experimental**: rendering is in software, there are no Play services, and so far it has only been tested on one Mac.
+It is **experimental**: rendering is in software, and so far it has only been tested on one Mac.
 
 ### How it works
 
@@ -69,7 +70,7 @@ Native is real Android. **Sim** is [droidsim](https://developer.android.com/tool
 | WebView, `android:process`, tablet sizes | ✅ | – |
 | Mock location, network on/off | ✅ | – |
 | Camera | ✅ back and front: a test picture, or your Mac's camera; photos and video ([see below](#camera)) | – |
-| Google Play services | – | – |
+| Google Play services | ✅ microG, with `droidcrate google on` ([see below](#google-play-services)) | – |
 | Name in Android Studio | droidcrate native | droidsim (set by Google's tool) |
 
 ## Install
@@ -137,6 +138,7 @@ droidcrate screenshot out.png
 droidcrate input tap 500 900
 droidcrate location 52.2297 21.0122                # mock GPS fix (only foreground apps receive it)
 droidcrate camera on                               # apps see what your Mac's camera sees; `camera off` ends it
+droidcrate google on                               # Google Play services (microG); `google off` takes them out
 droidcrate network off                             # take it offline; `network on` brings it back
 droidcrate netcheck                                # no internet? shows where it stops
 droidcrate logs                                    # Android's and the engine's logs
@@ -166,14 +168,14 @@ flowchart LR
   needs -- no --> sim["sim<br/>droidsim on host ART<br/>~0.6 s, ~0.3 GB"]
 ```
 
-The manifest check uses `aapt2` from the Android SDK's build-tools, if it's installed. Without it, everything goes to sim unless you pass `--needs` or `--native`. Neither backend has Play services, so the parts of an app that need them won't work.
+The manifest check uses `aapt2` from the Android SDK's build-tools, if it's installed. Without it, everything goes to sim unless you pass `--needs` or `--native`. On native, switch Play services on with `droidcrate google on`.
 
 ## More about native
 
 - Android's `localhost` is your Mac's `localhost`, and so is `10.0.2.2`, as on the emulator.
 - It renders in software. An app that checks its own code in memory can notice that the engine changed it.
 - Shared storage (`/sdcard`) works with `adb push`, the file picker and the gallery. Every app can see and change all files there, which a phone wouldn't allow.
-- Instances live in `~/.droidcrate/native/`, each with its data and the window's size and place, and about 400 MB of prepared code in `~/Library/Caches/droidcrate-engine`.
+- Instances live in `~/.droidcrate/native/`, each with its data and the window's size and place, and about 400 MB of prepared code in `~/Library/Caches/droidcrate-engine` (twice that with Google Play services).
 - The engine isn't signed by Apple yet. `droidcrate up` checks the download's checksum instead. If you download the engine with a browser, macOS warns about it, and Macs managed by a company may refuse to run it.
 - To build the engine yourself, clone [droidcrate-engine](https://github.com/chingiz/droidcrate-engine) next to your clone of droidcrate; `droidcrate up` then builds and uses that one.
 
@@ -191,18 +193,18 @@ Tests without the annotation run on sim, and annotated ones on native. This uses
 
 ## Benchmarks
 
-Measured on an M5 MacBook Air (10 cores, 16 GB, macOS 27) against the Android Emulator 37.3 running an API 37 Google Play image. Native (0.2.2) and sim were measured on 2026-12-26, the emulator on 2026-12-15 and 16.
+Measured on an M5 MacBook Air (10 cores, 16 GB, macOS 27) against the Android Emulator 37.3 running an API 37 Google Play image. Native (0.3.0) and sim were measured on 2026-12-26, the emulator on 2026-12-15 and 16.
 The full write-up is in [bench/RESULTS.md](bench/RESULTS.md), and the raw numbers are in [`bench/results/`](bench/results).
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/latency-dark.svg">
-  <img alt="Day-to-day latency, median seconds. adb install: native 0.07, sim 0.26, emulator 0.43. Cold app start: native 0.46, sim 0.54, emulator 0.87. One-test round trip: native 0.47, sim 0.48, emulator 0.58." src="docs/latency-light.svg" width="920">
+  <img alt="Day-to-day latency, median seconds. adb install: native 0.08, sim 0.26, emulator 0.43. Cold app start: native 0.44, sim 0.54, emulator 0.87. One-test round trip: native 0.48, sim 0.48, emulator 0.58." src="docs/latency-light.svg" width="920">
 </picture>
 
 | | native (experimental) | sim | emulator |
 |---|---|---|---|
-| RAM on the Mac, idle and during tests | 1.7–2.0 GB ([how it's counted](bench/RESULTS.md#memory-of-native)) | **0.3–0.4 GB** | 7.1–7.5 GB |
-| CPU idle (% of one core) | 1.8 % | **1.1 %** | 13.9 % |
+| RAM on the Mac, idle and during tests | 1.7–2.1 GB ([how it's counted](bench/RESULTS.md#memory-of-native)) | **0.3–0.4 GB** | 7.1–7.5 GB |
+| CPU idle (% of one core) | 1.7 % | **1.1 %** | 13.9 % |
 | CPU for the 15-test suite | 32 core-s | **8 core-s** | 190 core-s |
 | Ready in, warm / cold | 5.5 s | **0.6 s** | 2.8 / 14.0 s |
 | Disk | 2.7 GB | 0.6 GB | 10 GB |
@@ -227,9 +229,9 @@ Their sources are in [`bench/probes/`](bench/probes).
 | `pm revoke` takes effect | ✅ | ❌ | ✅ |
 | Runtime permission dialog | ✅ | ❌ | ✅ |
 | Tablet size via `wm size` / `wm density` | ✅ | ❌ | ✅ |
-| Google Play services | ❌ | ❌ | ✅ |
+| Google Play services | ✅ with `droidcrate google on` | ❌ | ✅ |
 | Camera | ✅ | ❌ | ✅ |
-| **Passed** | **14** | **3** | **15** |
+| **Passed** | **15**, or 14 without Play services | **3** | **15** |
 
 Reproduce with `bench/bench.sh sim|native|emu all`, then `python3 bench/charts.py` to redraw the charts.
 
@@ -263,6 +265,32 @@ When these settings change, Android restarts with them on its next start; its da
 
 `droidcrate up` needs Docker Hub, which some company networks block. In that case run it once off the VPN.
 
+## Google Play services
+
+Many apps need Google Play services. Native can have [microG](https://microg.org), an open-source replacement for them that [LineageOS](https://wiki.lineageos.org/) supports, too:
+
+```bash
+droidcrate google on       # downloads microG once (113 MB, from GitHub) and restarts Android in some 7 seconds
+droidcrate google          # on or off?
+droidcrate google off
+```
+
+Your apps and data stay. The setting is kept for each instance (`--instance N`), and off to begin with. It takes 0.7 GB of disk and about 80 MB more memory. The very first start of an Android with it takes some 3 seconds longer, until Google knows it: apps that ask for push messages before that are refused.
+
+| Checked with Google's own libraries | |
+|---|---|
+| Google's test whether Play services are there (`GoogleApiAvailability`) | ✅ |
+| Location (`FusedLocationProviderClient`), also from `droidcrate location` | ✅ |
+| Google Maps in apps | ✅ about 28 pictures a second; the map is OpenStreetMap's |
+| Addresses of places (`Geocoder`) | ✅ from OpenStreetMap |
+| Security provider (`ProviderInstaller`) | ✅ |
+| Push messages (Firebase) | ✅ sent from the Firebase console, without a Google account on Android; also if the app is closed or Android was restarted |
+| Google sign-in | opens Google's sign-in page; not tried with an account yet |
+| Play Store, buying in apps | – |
+| Play Integrity | – so apps that insist on it, many bank apps among them, still refuse |
+
+While it is on, Android introduces itself to Google's servers, as every phone does. microG's own settings are in the app "microG Settings". Install apps after switching it on, or install them again: many only ask for push messages at their first start.
+
 ## Camera
 
 Native has a back and a front camera. They show a test picture, the word "droidcrate" with a moving line, until you switch on your Mac's camera:
@@ -288,7 +316,7 @@ What it doesn't do:
 
 - **Tested on one Mac** so far (M5, macOS 27).
 - **Not run yet:** `droidcrate test` with a split between sim and native. `test --only native` ran a project's tests through Gradle.
-- **No Google Play services,** and no way to add them yet.
+- **Google Play services are microG's,** not Google's: some features are missing, and Google can break others at any time.
 - **No GPU.** Rendering is in software: fine for tests, too slow for games.
 - **Android 17 and Espresso:** tests need Espresso ≥ 3.6 (3.7.0 is current). 3.5.x calls `InputManager.getInstance()`, which API 37 removed, so Compose clicks fail on droidsim and on the emulator alike.
 - **UI Automator on native:** `launcherPackageName` reports `com.android.settings` (FallbackHome). Wait on `currentPackageName` instead.

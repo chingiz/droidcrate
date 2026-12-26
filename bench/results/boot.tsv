@@ -8,9 +8,15 @@ sim	adbd start (warm instance)	0.62	0.37
 sim	adbd start (warm instance)	0.62	0.37
 sim	adbd start (warm instance)	0.62	0.36
 sim	adbd start (warm instance)	0.62	0.37
-native	start, new instance	6.09	12.70
-native	start, new instance	5.42	12.47
-native	start, new instance	5.80	14.26
-native	start, existing instance	5.47	12.75
-native	start, existing instance	5.48	12.75
-native	start, existing instance	5.44	12.61
+native	start, new instance	6.79	13.59
+native	start, new instance	5.84	13.98
+native	start, new instance	5.41	12.25
+native	start, existing instance	5.46	12.14
+native	start, existing instance	5.45	11.86
+native	start, existing instance	5.45	12.19
+native-google	start, new instance	6.52	14.44
+native-google	start, new instance	5.85	12.73
+native-google	start, new instance	5.88	13.30
+native-google	start, existing instance	5.93	13.05
+native-google	start, existing instance	5.91	13.94
+native-google	start, existing instance	5.86	14.15

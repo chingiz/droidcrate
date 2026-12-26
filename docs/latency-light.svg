@@ -3,8 +3,8 @@
   <text x="0.0" y="16.0" font-size="15" font-weight="600" fill="#191919" text-anchor="start">adb install</text>
   <text x="0.0" y="35.0" font-size="12" font-weight="400" fill="#666666" text-anchor="start">seconds, median · lower is better</text>
   <text x="0.0" y="65.5" font-size="13" font-weight="400" fill="#191919" text-anchor="start">native</text>
-  <path d="M78.0,52.0 H97.2 Q101.2,52.0 101.2,56.0 V66.0 Q101.2,70.0 97.2,70.0 H78.0 Z" fill="#257de0"/>
-  <text x="107.2" y="65.5" font-size="13" font-weight="600" fill="#191919" text-anchor="start">0.07</text>
+  <path d="M78.0,52.0 H100.5 Q104.5,52.0 104.5,56.0 V66.0 Q104.5,70.0 100.5,70.0 H78.0 Z" fill="#257de0"/>
+  <text x="110.5" y="65.5" font-size="13" font-weight="600" fill="#191919" text-anchor="start">0.08</text>
   <text x="0.0" y="95.5" font-size="13" font-weight="400" fill="#191919" text-anchor="start">sim</text>
   <path d="M78.0,82.0 H160.3 Q164.3,82.0 164.3,86.0 V96.0 Q164.3,100.0 160.3,100.0 H78.0 Z" fill="#257de0"/>
   <text x="170.3" y="95.5" font-size="13" font-weight="600" fill="#191919" text-anchor="start">0.26</text>
@@ -15,8 +15,8 @@
   <text x="318.7" y="16.0" font-size="15" font-weight="600" fill="#191919" text-anchor="start">Cold app start</text>
   <text x="318.7" y="35.0" font-size="12" font-weight="400" fill="#666666" text-anchor="start">seconds, median · lower is better</text>
   <text x="318.7" y="65.5" font-size="13" font-weight="400" fill="#191919" text-anchor="start">native</text>
-  <path d="M396.7,52.0 H468.1 Q472.1,52.0 472.1,56.0 V66.0 Q472.1,70.0 468.1,70.0 H396.7 Z" fill="#257de0"/>
-  <text x="478.1" y="65.5" font-size="13" font-weight="600" fill="#191919" text-anchor="start">0.46</text>
+  <path d="M396.7,52.0 H464.8 Q468.8,52.0 468.8,56.0 V66.0 Q468.8,70.0 464.8,70.0 H396.7 Z" fill="#257de0"/>
+  <text x="474.8" y="65.5" font-size="13" font-weight="600" fill="#191919" text-anchor="start">0.44</text>
   <text x="318.7" y="95.5" font-size="13" font-weight="400" fill="#191919" text-anchor="start">sim</text>
   <path d="M396.7,82.0 H481.2 Q485.2,82.0 485.2,86.0 V96.0 Q485.2,100.0 481.2,100.0 H396.7 Z" fill="#257de0"/>
   <text x="491.2" y="95.5" font-size="13" font-weight="600" fill="#191919" text-anchor="start">0.54</text>
@@ -27,8 +27,8 @@
   <text x="637.3" y="16.0" font-size="15" font-weight="600" fill="#191919" text-anchor="start">One-test round trip</text>
   <text x="637.3" y="35.0" font-size="12" font-weight="400" fill="#666666" text-anchor="start">seconds, median · lower is better</text>
   <text x="637.3" y="65.5" font-size="13" font-weight="400" fill="#191919" text-anchor="start">native</text>
-  <path d="M715.3,52.0 H826.9 Q830.9,52.0 830.9,56.0 V66.0 Q830.9,70.0 826.9,70.0 H715.3 Z" fill="#257de0"/>
-  <text x="836.9" y="65.5" font-size="13" font-weight="600" fill="#191919" text-anchor="start">0.47</text>
+  <path d="M715.3,52.0 H829.4 Q833.4,52.0 833.4,56.0 V66.0 Q833.4,70.0 829.4,70.0 H715.3 Z" fill="#257de0"/>
+  <text x="839.4" y="65.5" font-size="13" font-weight="600" fill="#191919" text-anchor="start">0.48</text>
   <text x="637.3" y="95.5" font-size="13" font-weight="400" fill="#191919" text-anchor="start">sim</text>
   <path d="M715.3,82.0 H829.4 Q833.4,82.0 833.4,86.0 V96.0 Q833.4,100.0 829.4,100.0 H715.3 Z" fill="#257de0"/>
   <text x="839.4" y="95.5" font-size="13" font-weight="600" fill="#191919" text-anchor="start">0.48</text>

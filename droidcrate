@@ -8,7 +8,7 @@
 #   0 ok/exited, 1 app crashed, 2 could not start, 3 ANR, 124 still running at timeout (launch-check pass)
 set -euo pipefail
 
-VERSION="0.2.2"
+VERSION="0.3.0"
 SCRIPT_DIR="$(src="${BASH_SOURCE[0]}"
   while [[ -L "$src" ]]; do   # follow symlinks (brew / install.sh link the CLI into a bin dir)
     dir="$(cd "$(dirname "$src")" && pwd)"; src="$(readlink "$src")"; [[ "$src" == /* ]] || src="$dir/$src"
@@ -18,8 +18,8 @@ SCRIPT_DIR="$(src="${BASH_SOURCE[0]}"
 SIM_BASE_PORT="${DROIDCRATE_SIM_BASE_PORT:-5585}"
 NATIVE_BASE_PORT="${DROIDCRATE_NATIVE_BASE_PORT:-5650}"
 ENGINE="${DROIDCRATE_ENGINE:-}"                       # droidcrate-engine's program, if it isn't where find_engine looks
-ENGINE_VERSION="0.2.2"                               # the engine that `droidcrate up` installs; it has a license of its own
-ENGINE_SHA256="2c6285fd70cc6202bf340e92b442612100caf2a871c92b4db1d7c3e99e8c573a"
+ENGINE_VERSION="0.3.0"                               # the engine that `droidcrate up` installs; it has a license of its own
+ENGINE_SHA256="ce6deeb04933780fb818f7f9572182f64cf51b8608de6f941a9be6641eb56058"
 ENGINE_TEAM=""                                       # the Apple team that has to have signed it; no version has an Apple signature yet
 ENGINE_REPO="https://github.com/chingiz/droidcrate-engine"
 ENGINE_URL="$ENGINE_REPO/releases/download/v$ENGINE_VERSION/droidcrate-engine-$ENGINE_VERSION-arm64.tar.gz"
@@ -184,6 +184,7 @@ engine_install() {   # engine_install <folder> <instance>: get the engine, or it
   if native_running "$keep"; then log "restarting '$keep' for the update; its data is kept"; native_stop "$keep"; fi
   if [[ -d "$home" ]]; then   # an update keeps Android's files
     for f in rootfs rootfs.ready; do [[ ! -e "$home/$f" ]] || mv "$home/$f" "$new/"; done
+    if [[ -d "$home/google/apps" && -d "$new/google" ]]; then mv "$home/google/apps" "$new/google/"; fi   # microG, see google_setup
     mv "$home" "$tmp/old"
   fi
   mv "$new" "$home"; rm -rf "$tmp"
@@ -208,8 +209,22 @@ native_net_args() {   # DNS and proxy as boot args, one per line
   proxy_args 10.0.2.2   # Android's own address, which is the Mac's localhost
 }
 
+google_setup() {   # Android's files with Google Play services (microG), next to the ones without; quick if they are there
+  local home; home="$(engine_home "$ENGINE")"
+  [[ -x "$home/scripts/google.sh" ]] || die "this engine is too old for Google Play services (run: droidcrate up)"
+  "$home/scripts/google.sh" >&2 || die "could not set up Google Play services; try 'droidcrate google on' again, or without them: droidcrate google off"
+}
+
+google_hello() {   # google_hello <file>: a new Android with microG introduces itself to Google; microG writes the file when that is done
+  local i
+  log "introducing this Android to Google (only the first time)"
+  for (( i = 0; i < 20; i++ )); do [[ ! -s "$1" ]] || break; sleep 0.5; done   # without internet, go on after 10 s
+  # For a moment Google still refuses apps that ask for push messages, and Firebase doesn't ask again by itself.
+  if [[ -s "$1" ]]; then sleep 2; else log "couldn't reach Google; push messages won't work yet"; fi
+}
+
 native_start() {   # native_start <instance> <profile> [fresh]
-  local inst="$1" profile="$2" fresh="${3:-}" dir serial w h dpi a net="" args=() pid
+  local inst="$1" profile="$2" fresh="${3:-}" dir serial w h dpi a net="" args=() pid known
   [[ "$inst" =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ ]] || die "an instance name has only letters, digits, '.', '_' and '-'"
   need_engine
   need adb "Install Android platform-tools: brew install --cask android-platform-tools"
@@ -217,34 +232,43 @@ native_start() {   # native_start <instance> <profile> [fresh]
   dir="$(native_dir "$inst")"; serial="$(native_serial "$inst")"
   read -r w h dpi <<<"$(profile_display "$profile")"
   while IFS= read -r a; do args+=(--set "$a"); net="$net$a,"; done < <(native_net_args)
+  if [[ -e "$dir.google" ]]; then
+    native_running "$inst" || google_setup
+    args+=(--root "$(engine_home "$ENGINE")/rootfs-google"); net="${net}google,"
+  fi
 
   if [[ -n "$fresh" ]]; then native_stop "$inst"; rm -rf "$dir"; fi
   if native_running "$inst" && [[ "$(cat "$dir.net" 2>/dev/null)" != "$net" ]]; then
-    log "native '$inst' was started with other network settings; restarting it, data is kept"
+    log "native '$inst' was started with other settings; restarting it, data is kept"
     native_stop "$inst"
   fi
   if ! native_running "$inst"; then
     ! nc -z -G 1 127.0.0.1 "${serial##*:}" 2>/dev/null \
       || die "port ${serial##*:} is in use, perhaps by another native instance; use another --instance, or DROIDCRATE_NATIVE_BASE_PORT"
     mkdir -p "$STATE_DIR/native"
-    printf '%s' "$net" >"$dir.net"
+    printf '%s' "$net" >"$dir.net"; echo "$profile" >"$dir.profile"
     log "starting Android '$inst' ($profile) on port ${serial##*:}"
     # In a session of its own: Ctrl-C and closing the terminal end droidcrate, not Android.
     perl -MPOSIX -e 'POSIX::setsid(); exec @ARGV' "$ENGINE" boot --instance "$dir" --port "${serial##*:}" \
       --size "${w}x$h@$dpi" ${args[@]+"${args[@]}"} >"$dir.log" 2>&1 </dev/null &
     pid=$!
   fi
+  known="$dir/data/data/com.google.android.gms/shared_prefs/checkin.xml"
   wait_booted "$serial" "droidcrate logs $inst" "${pid:-}"
   show_secure_screens "$serial"
+  if [[ -n "${pid:-}" && -e "$dir.google" && ! -s "$known" ]]; then google_hello "$known"; fi
   echo "$serial"
+}
+
+window_open() {   # whether the window that native_window opened for this instance is still there
+  local dir; dir="$(native_dir "$1")"
+  [[ -f "$dir.window.pid" ]] && ps -o command= -p "$(cat "$dir.window.pid")" 2>/dev/null | grep -qF "window $dir "
 }
 
 native_window() {   # native_window <instance> <title>: open the engine's window unless one is already open
   local inst="$1" title="$2" dir pidfile pid
   need_engine; dir="$(native_dir "$inst")"; pidfile="$dir.window.pid"
-  if [[ -f "$pidfile" ]] && ps -o command= -p "$(cat "$pidfile")" 2>/dev/null | grep -qF "window $dir "; then
-    log "window for '$inst' is already open"; return 0
-  fi
+  if window_open "$inst"; then log "window for '$inst' is already open"; return 0; fi
   perl -MPOSIX -e 'POSIX::setsid(); exec @ARGV' "$ENGINE" window "$dir" --title "$title" >"$dir.window.log" 2>&1 </dev/null &
   pid=$!; echo "$pid" >"$pidfile"
   sleep 1
@@ -359,6 +383,9 @@ cmd_run() {
   fi
 
   # native: real Android behind adb
+  if [[ ! -e "$(native_dir "$inst").google" ]] && apk_uses_gms "$apk"; then
+    log "this app uses Google Play services; to switch them on: droidcrate google on$([[ "$inst" == a1 ]] || echo " --instance $inst")"
+  fi
   local serial; serial="$(native_start "$inst" "$profile" "$fresh")" || exit 2
   [[ -z "$pkg" ]] && pkg="$(apk_package "$apk")"
   if [[ ",$needs," == *",permissions,"* ]]; then
@@ -499,6 +526,28 @@ cmd_camera() {   # droidcrate camera [on|off] [--instance N]: the Mac's camera f
   "$ENGINE" camera "$(native_dir "$inst")" ${want:+"$want"}
 }
 
+cmd_google() {   # droidcrate google [on|off] [--instance N]: Google Play services (microG) in a native instance
+  local want="" inst backend flags_n dir window="" profile
+  case "${1:-}" in on|off) want="$1"; shift ;; esac
+  leading_flags native "$@"; shift "$flags_n"
+  [[ $# -eq 0 ]] || die "usage: droidcrate google [on|off] [--instance N]"
+  [[ "$backend" != sim ]] || die "only native can have Google Play services"
+  need_engine; dir="$(native_dir "$inst")"
+  if [[ -z "$want" ]]; then if [[ -e "$dir.google" ]]; then echo on; else echo off; fi; return; fi
+  [[ -e "$(engine_home "$ENGINE")/rootfs.ready" ]] || die "the engine has no Android files yet (run: droidcrate up)"
+  if [[ "$want" == on ]]; then
+    google_setup
+    mkdir -p "$STATE_DIR/native"; : >"$dir.google"
+  else rm -f "$dir.google"; fi
+  if native_running "$inst"; then
+    window_open "$inst" && window=1
+    profile="$(cat "$dir.profile" 2>/dev/null || echo phone)"
+    native_start "$inst" "$profile" >/dev/null || exit 2   # restarts it if the setting is another now
+    [[ -z "$window" ]] || window_open "$inst" || native_window "$inst" "droidcrate $inst"
+  fi
+  log "Google Play services are $want for '$inst'$([[ "$want" == off ]] || echo " (microG, the open replacement; it introduces this Android to Google, as every phone does)")"
+}
+
 cmd_netcheck() {   # droidcrate netcheck [--instance N]: find the hop where Android's internet stops
   local inst backend flags_n probe="connectivitycheck.gstatic.com" code dns line proxy problems=0
   local url="https://$probe/generate_204" serial
@@ -610,7 +659,7 @@ cmd_status() {
     for f in "$STATE_DIR"/native/*/; do
       [[ -d "$f" ]] || continue
       local i; i="$(basename "$f")"
-      native_running "$i" && echo "  native $i  $(native_serial "$i")"
+      native_running "$i" && echo "  native $i  $(native_serial "$i")$([[ ! -e "${f%/}.google" ]] || echo "  with Google Play services")"
     done
   else echo "engine: not installed (run: droidcrate up)"
   fi
@@ -688,6 +737,8 @@ droidcrate $VERSION: run Android apps locally, without the emulator and without 
   droidcrate screenshot|input|logcat|location [--instance N] [--sim] ...
   droidcrate network off|on [--instance N]  take a native instance offline / back online
   droidcrate camera on|off [--instance N]   let native's apps use the Mac's camera (off: a test picture)
+  droidcrate google on|off [--instance N]   Google Play services (microG) in a native instance; "on" downloads
+                                      them once (113 MB) and restarts Android, which keeps its data
   droidcrate netcheck [--instance N]  check native Android's internet hop by hop
   droidcrate window [--instance N]    open a window on a running native instance
   droidcrate logs [instance] [--sim]  Android's and the engine's logs
@@ -709,6 +760,7 @@ main() {
     screenshot|input|logcat|location) cmd_shell_like "$cmd" "$@" ;;
     network)   cmd_network "$@" ;;
     camera)    cmd_camera "$@" ;;
+    google)    cmd_google "$@" ;;
     netcheck)  cmd_netcheck "$@" ;;
     window)    cmd_window "$@" ;;
     logs)      cmd_logs "$@" ;;

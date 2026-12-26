@@ -6,6 +6,8 @@
 #   perf    APK install, cold activity start, `am instrument` round trip, idle CPU and memory, disk
 #   limits  LimitsProbeTest from the TestingDroidSim project, one method per limitation
 #
+# With GOOGLE=1, native gets Google Play services (droidcrate google on); its results are called native-google.
+#
 # Run one backend at a time with the others stopped, so they don't compete for RAM.
 # Results are appended to bench/results/{boot,perf,limits}.tsv; raw output goes to bench/results/logs/.
 # Needs bash 3.2+ and perl (both ship with macOS).
@@ -29,17 +31,19 @@ mkdir -p "$LOGS"
 
 backend="${1:-}"; what="${2:-all}"
 case "$backend" in sim|native|emu) ;; *) echo "usage: bench.sh sim|native|emu [boot|perf|limits|all]" >&2; exit 2 ;; esac
+[[ -z "${GOOGLE:-}" || "$backend" == native ]] || { echo "GOOGLE=1 is for native" >&2; exit 2; }
+label="$backend${GOOGLE:+-google}"
 [[ -f "$APK" && -f "$TEST_APK" ]] || { echo "build first: (cd $PROJECT && ./gradlew :app:assembleDebug :app:assembleDebugAndroidTest)" >&2; exit 2; }
 
 # ---------- helpers ----------
 now()     { perl -MTime::HiRes=time -e 'printf "%.3f\n", time'; }
 since()   { perl -e 'printf "%.2f\n", $ARGV[1] - $ARGV[0]' "$1" "$(now)"; }
-note()    { echo "[$backend] $*" >&2; }
+note()    { echo "[$label] $*" >&2; }
 tmo()     { perl -e 'alarm shift @ARGV; exec @ARGV' "$@"; }   # tmo SECONDS cmd...  (exit 142 on timeout)
 tree()    { local p="$1" c; echo "$p"; for c in $(pgrep -P "$p"); do tree "$c"; done; }
 row()     { local f="$1"; shift; local IFS=$'\t'; echo "$*" | tee -a "$OUT/$f.tsv"; }
-boot_row(){ row boot "$backend" "$@"; }            # variant seconds [cpu core-seconds spent booting]
-perf_row(){ row perf "$backend" "$1" "$2"; }       # metric value
+boot_row(){ row boot "$label" "$@"; }            # variant seconds [cpu core-seconds spent booting]
+perf_row(){ row perf "$label" "$1" "$2"; }       # metric value
 sh_()     { tmo 60 adb -s "$SERIAL" shell "$@"; }
 
 cpu_seconds() {   # summed CPU time of the given pids
@@ -141,7 +145,8 @@ sim_boot() {
 
 # ---------- native (droidcrate-engine, through droidcrate) ----------
 # An instance of its own, so that starting it afresh deletes nobody's data.
-NATIVE=bench NATIVE_DIR="$STATE/native/bench"
+NATIVE="bench${GOOGLE:+-google}" NATIVE_DIR="$STATE/native/bench${GOOGLE:+-google}"
+[[ -z "${GOOGLE:-}" ]] || "$DROIDCRATE" google on --instance "$NATIVE" || exit 1
 native_start()    { "$DROIDCRATE" serial native --instance "$NATIVE"; }
 native_stop()     { "$DROIDCRATE" stop "$NATIVE" --native; }
 native_pids()     { ps -axo pid=,args= | awk -v r="$NATIVE_DIR/run" 'index($0, r) && !/awk/ && !/ window / { print $1 }'; }
@@ -154,7 +159,7 @@ mac_used_mb() {   # memory in use on the whole Mac, average of 3 s
 }
 native_disk() {
   local home; home="$(cd "$(dirname "$("$DROIDCRATE" status | awk '/^engine:/ { print $2 }')")/.." && pwd)"
-  perf_row disk_runtime_mb "$(du -sm "$home/rootfs" | cut -f1)"
+  perf_row disk_runtime_mb "$(du -sm "$home/rootfs${GOOGLE:+-google}" | cut -f1)"
   perf_row disk_code_cache_mb "$(du -sm "$HOME/Library/Caches/droidcrate-engine" | cut -f1)"
   perf_row disk_instance_mb "$(du -sm "$NATIVE_DIR" | cut -f1)"
   # Apple's footprint counts a page once for every process that shares it. What Android really takes is what the
@@ -280,22 +285,22 @@ probe() {   # probe <name> <Class#method> [function to call 5 s into the test, w
   else
     { tmo 120 adb -s "$SERIAL" shell am instrument -w -e class "$test" "$RUNNER" 2>&1 | tr -d '\r' >"$tmp"; } &
     bg=$!
-    sleep 5; "$during" >>"$LOGS/limits-$backend.log" 2>&1
+    sleep 5; "$during" >>"$LOGS/limits-$label.log" 2>&1
     wait "$bg"; out="$(cat "$tmp")"
   fi
-  echo "== $name ($test)"$'\n'"$out" >>"$LOGS/limits-$backend.log"
+  echo "== $name ($test)"$'\n'"$out" >>"$LOGS/limits-$label.log"
   if grep -q "^OK (1 test)" <<<"$out"; then res=PASS; reason=""
   else
     res=FAIL
     reason="$(awk '/^Error in /{ getline; print; exit } /shortMsg=|INSTRUMENTATION_FAILED|Process crashed/{ print; exit }' <<<"$out" | tr -d '\r' | cut -c1-220)"
     [[ -z "$reason" ]] && reason="$(grep -v '^\s*$' <<<"$out" | tail -1 | tr -d '\r' | cut -c1-220)"
   fi
-  row limits "$backend" "$name" "$res" "$(since "$t")" "$reason"
+  row limits "$label" "$name" "$res" "$(since "$t")" "$reason"
 }
 instr_quiet() { tmo 60 adb -s "$SERIAL" shell am instrument -w -e class "$1" "$RUNNER" >/dev/null 2>&1; }
 
 run_limits() {
-  : >"$LOGS/limits-$backend.log"
+  : >"$LOGS/limits-$label.log"
   tmo 180 adb -s "$SERIAL" install -r -g "$APK" >/dev/null 2>&1
   tmo 180 adb -s "$SERIAL" install -r -g "$TEST_APK" >/dev/null 2>&1
   sh_ pm grant "$PKG" android.permission.ACCESS_FINE_LOCATION >/dev/null 2>&1
@@ -303,7 +308,7 @@ run_limits() {
 
   load_start
   probe sanity                "$PROBE#sanity"
-  probe gms                   "$PROBE#gmsInstalled"
+  probe gms                   "$PROBE#gmsUsable"
   probe compose_click         "$PKG.ComposeProbeTest#composeClick"
   probe webview_in_test       "$PROBE#webViewInInstrumentation"
   probe uiautomator_cross_pkg "$PROBE#uiAutomatorSeesLauncher"
@@ -315,16 +320,16 @@ run_limits() {
 
   # deep link the usual way (implicit intent), then with the package named
   instr_quiet "$PROBE#resetEvents"
-  sh_ am start -W -a android.intent.action.VIEW -d "droidcrateprobe://open/42" >>"$LOGS/limits-$backend.log" 2>&1; sleep 2
+  sh_ am start -W -a android.intent.action.VIEW -d "droidcrateprobe://open/42" >>"$LOGS/limits-$label.log" 2>&1; sleep 2
   probe deep_link             "$PROBE#deepLinkDelivered"
   instr_quiet "$PROBE#resetEvents"
-  sh_ am start -W -a android.intent.action.VIEW -d "droidcrateprobe://open/42" -p "$PKG" >>"$LOGS/limits-$backend.log" 2>&1; sleep 2
+  sh_ am start -W -a android.intent.action.VIEW -d "droidcrateprobe://open/42" -p "$PKG" >>"$LOGS/limits-$label.log" 2>&1; sleep 2
   probe deep_link_with_pkg    "$PROBE#deepLinkDelivered"
 
   instr_quiet "$PROBE#resetEvents"
   sh_ am start -W -n "$PKG/.MainActivity" >/dev/null 2>&1; sleep 3
-  "${backend}_net" disable >>"$LOGS/limits-$backend.log" 2>&1; sleep 5
-  "${backend}_net" enable  >>"$LOGS/limits-$backend.log" 2>&1; sleep 5
+  "${backend}_net" disable >>"$LOGS/limits-$label.log" 2>&1; sleep 5
+  "${backend}_net" enable  >>"$LOGS/limits-$label.log" 2>&1; sleep 5
   probe offline_toggle        "$PROBE#networkLostRecorded"
 
   sh_ pm revoke "$PKG" android.permission.ACCESS_FINE_LOCATION >/dev/null 2>&1
