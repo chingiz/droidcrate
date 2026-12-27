@@ -7,21 +7,21 @@
 
 <p align="center">
   <b>Real Android on Apple Silicon. No VM, no emulator.</b><br>
-  Android 15 runs as ordinary macOS processes, on about a quarter of the Android Emulator's RAM.<br>
+  Android 15, or Android 7, runs as ordinary macOS processes, on about a quarter of the Android Emulator's RAM.<br>
   One command runs your APK or your tests.
 </p>
 
 <p align="center">
   <img alt="macOS on Apple Silicon" src="https://img.shields.io/badge/macOS-Apple%20Silicon-111?logo=apple&logoColor=white">
   <img alt="No virtual machine" src="https://img.shields.io/badge/virtual%20machine-none-257de0">
-  <img alt="Android 15" src="https://img.shields.io/badge/Android-15-3ddc84?logo=android&logoColor=white">
+  <img alt="Android 7.0 and 15" src="https://img.shields.io/badge/Android-7.0%20%7C%2015-3ddc84?logo=android&logoColor=white">
   <img alt="Version 0.3.1, experimental" src="https://img.shields.io/badge/version-0.3.1%20experimental-e8912d">
   <a href="#license"><img alt="License: Apache 2.0, engine free for personal use" src="https://img.shields.io/badge/license-Apache%202.0%20%2B%20personal%20use%20engine-d22128"></a>
 </p>
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/chingiz/droidcrate/main/install.sh | bash
-droidcrate up                      # opens Android in a window (first: a 694 MB download)
+droidcrate up                      # opens Android in a window (first: a 769 MB download)
 droidcrate run app.apk --native    # installs and opens your app
 ```
 
@@ -46,6 +46,7 @@ An Apple Silicon Mac has the same kind of CPU as an Android phone, so no VM is n
 - **Light.** 1.7 GB of RAM when idle, against 7.1 GB for the emulator, and about a sixth of its CPU for the same test suite.
 - **Quick.** adb answers after 5.5 seconds, and apps install in less than 0.1 seconds. The emulator needs 14 seconds from cold, or 2.8 from a snapshot.
 - **Google Play services, if you want them.** `droidcrate google on` adds [microG](https://microg.org), the open replacement: push messages, maps, location and Google sign-in ([see below](#google-play-services)).
+- **Another version, if you need it.** `--api 24` gives you Android 7.0 next to Android 15, each with its own data ([see below](#android-versions)).
 - **Works with your tools.** It is an adb device called "droidcrate native", so Android Studio, Gradle and instrumented tests see it like any other.
 
 It is **experimental**: rendering is in software, and so far it has only been tested on one Mac.
@@ -62,7 +63,7 @@ Native is real Android. **Sim** is [droidsim](https://developer.android.com/tool
 | | **native** (experimental) | **sim**: droidsim |
 |---|---|---|
 | What it is | Full Android as macOS processes (real `system_server`) | Real framework on the host's ART, fake system services, one process |
-| Android | 15 (API 35) | 17 (API 37) |
+| Android | 15 (API 35) or 7.0 (API 24) | 17 (API 37) |
 | Ready in | ~6 s | ~0.6 s |
 | Memory on the Mac | ~1.7–2.0 GB | ~0.3–0.4 GB |
 | Permission dialogs, `pm revoke` | ✅ | – |
@@ -105,7 +106,7 @@ Then start native:
 droidcrate up
 ```
 
-The first time, this downloads the engine (5 MB) and Android 15 (694 MB from Docker Hub, as published by [redroid](https://github.com/remote-android/redroid-doc); it needs no Docker), and prepares them, which takes about 10 seconds. An interrupted download continues when you run it again. Afterwards it takes 2.7 GB on disk.
+The first time, this downloads the engine (24 MB) and Android 15 (769 MB from Google), and prepares them, which takes about 10 seconds. Android comes under the [license of the Android SDK](https://developer.android.com/studio/terms): `droidcrate up` asks whether you accept it, unless you did so in Android Studio (in scripts: `--accept-license`). An interrupted download continues when you run it again. Afterwards it takes 2.7 GB on disk.
 
 Then Android starts and its window opens. From then on, `droidcrate up` is the way to start it: that takes a few seconds. Closing the window leaves Android running, until `droidcrate stop`.
 
@@ -114,6 +115,8 @@ Sim needs no setup.
 ### Updating
 
 Update droidcrate the way you installed it: run the one-line installer again, `brew update && brew upgrade droidcrate`, or `git pull` in your clone. Then run `droidcrate up`. It updates the engine, restarts Android with it, and keeps your apps and data.
+
+**Coming from 0.3 or older:** native now runs Android 15 as Google publishes it. Before, it was the build of the [redroid](https://github.com/remote-android/redroid-doc) project. `droidcrate up` tells you so and asks before it downloads the new one; until that is ready, your device keeps running. Then your apps move over with their data and permissions, and so do the files in `/sdcard` and the registration of Google Play services. Settings, accounts and contacts can't move, and apps that keep keys in Android's key store start anew. The old device and the old Android stay on your Mac until you say they can go.
 
 **Coming from 0.1:** version 0.2.0 dropped the third backend, `box`, and its Linux VM, because native runs the same Android without one. If that VM is still on your Mac, `droidcrate up` asks whether to delete it, with the apps and data inside it. It also clears Lima's download cache, unless you have other Lima VMs. Nothing is deleted without a yes.
 
@@ -131,6 +134,8 @@ droidcrate run app.apk --native                    # installs and opens the app 
 droidcrate run app.apk --native --profile tablet   # phone | phone-small | tablet | foldable | tv
 droidcrate run app.apk --native --headless --timeout 15   # CI launch check: exit 124 = still running = pass
 droidcrate run app.apk --sim                       # the same on droidsim
+droidcrate run app.apk --api 24                    # on Android 7.0; the other commands take --api, too
+droidcrate versions                                # the versions of Android there are, and which are on this Mac
 droidcrate serial native                           # prints 127.0.0.1:56xx for adb / Android Studio
 
 droidcrate window                                  # reopen the window
@@ -169,6 +174,37 @@ flowchart LR
 ```
 
 The manifest check uses `aapt2` from the Android SDK's build-tools, if it's installed. Without it, everything goes to sim unless you pass `--needs` or `--native`. On native, switch Play services on with `droidcrate google on`.
+
+## Android versions
+
+Native runs Android 15 unless you ask for another version:
+
+```bash
+droidcrate up --api 24                 # starts Android 7.0 in a window of its own
+droidcrate run app.apk --api 24        # runs your app on it
+droidcrate test --only native --api 24 --annotation com.yourapp.testing.NeedsFullAndroid
+droidcrate versions                    # what there is, its size, and what is on this Mac
+droidcrate versions remove 24          # deletes that version's files, after a yes
+```
+
+Each version is a device of its own, here `api24`, with its own data and adb port. They can run at the same time. The first `up --api 24` downloads Android 7.0 from Google (306 MB; 1 GB on disk). A device can't change its version later, but you can have several devices of one version: `--api 24 --instance NAME`.
+
+| | Android 15 (API 35) | Android 7.0 (API 24) |
+|---|:-:|:-:|
+| Apps, window, adb, internet, `/sdcard`, sound | ✅ | ✅ |
+| Permissions, deep links, location, rotation, going offline | ✅ | ✅ |
+| Camera | ✅ | not yet |
+| Google Play services (microG) | ✅ | not yet |
+| Recording H.264 video | ✅ | ❌ Android 7's own encoder crashes; VP8 works |
+| Screenshots of `FLAG_SECURE` screens | ✅ | ❌ only the window shows them |
+| [Probes](#what-each-backend-can-do) passed, of 15 | 14, and 15 with Play services | 13 |
+
+Android 7.0 is as Google left it in 2017, which is what your users with old phones have, too:
+
+- It doesn't know the certificate authority of Let's Encrypt. Apps can't open sites that use it (wikipedia.org is one), unless they bring that certificate themselves.
+- Its WebView is version 52, and nothing here updates it. Web pages made for today's browsers may not work in it.
+
+More versions are planned.
 
 ## More about native
 
@@ -239,7 +275,7 @@ Reproduce with `bench/bench.sh sim|native|emu all`, then `python3 bench/charts.p
 
 | Env var | Default |
 |---|---|
-| `DROIDCRATE_SHOW_SECURE` | `1`: screens an app marks secure (`FLAG_SECURE`, common in bank apps) show in the window and in screenshots; `0` leaves them black, as Android does |
+| `DROIDCRATE_SHOW_SECURE` | `1`: screens an app marks secure (`FLAG_SECURE`, common in bank apps) show in the window and in screenshots; `0` leaves them black, as Android does. Only on Android 15 |
 | `DROIDCRATE_ANNOTATION` | none (or pass `--annotation`) |
 | `DROIDCRATE_BOOT_TIMEOUT` | `120` seconds |
 | `DROIDCRATE_DNS` | the DNS server the Mac uses at the moment (comma-separate several) |
@@ -247,7 +283,7 @@ Reproduce with `bench/bench.sh sim|native|emu all`, then `python3 bench/charts.p
 | `DROIDCRATE_PROXY_PAC` | none; a PAC URL instead of `DROIDCRATE_PROXY` |
 | `DROIDCRATE_PROXY_EXCLUDE` | none; comma-separated hosts that skip the proxy |
 | `DROIDCRATE_ENGINE` | none; another droidcrate-engine program to use |
-| `DROIDCRATE_NATIVE_BASE_PORT` | `5650`; native instances use this port and the 19 after it |
+| `DROIDCRATE_NATIVE_BASE_PORT` | `5650`; native instances use this port and the 39 after it |
 | `DROIDCRATE_STATE` | `~/.droidcrate`; where the engine, the instances and their logs are kept |
 
 All of them are for native, except `DROIDCRATE_ANNOTATION` and `DROIDCRATE_STATE`, which are for both.
@@ -263,11 +299,11 @@ DROIDCRATE_PROXY=proxy.corp:8080 droidcrate serial native  # if traffic may only
 
 When these settings change, Android restarts with them on its next start; its data is kept.
 
-`droidcrate up` needs Docker Hub, which some company networks block. In that case run it once off the VPN.
+The first `droidcrate up` needs `dl.google.com`. If your company network blocks it, run that once off the VPN.
 
 ## Google Play services
 
-Many apps need Google Play services. Native can have [microG](https://microg.org), an open-source replacement for them that [LineageOS](https://wiki.lineageos.org/) supports, too:
+Many apps need Google Play services. Native can have, on Android 15, [microG](https://microg.org), an open-source replacement for them that [LineageOS](https://wiki.lineageos.org/) supports, too:
 
 ```bash
 droidcrate google on       # downloads microG once (113 MB, from GitHub) and restarts Android in some 7 seconds
@@ -293,7 +329,7 @@ While it is on, Android introduces itself to Google's servers, as every phone do
 
 ## Camera
 
-Native has a back and a front camera. They show a test picture, the word "droidcrate" with a moving line, until you switch on your Mac's camera:
+Native has, on Android 15, a back and a front camera. They show a test picture, the word "droidcrate" with a moving line, until you switch on your Mac's camera:
 
 ```bash
 droidcrate camera on       # apps see what the Mac's camera sees
@@ -321,7 +357,7 @@ What it doesn't do:
 - **Android 17 and Espresso:** tests need Espresso ≥ 3.6 (3.7.0 is current). 3.5.x calls `InputManager.getInstance()`, which API 37 removed, so Compose clicks fail on droidsim and on the emulator alike.
 - **UI Automator on native:** `launcherPackageName` reports `com.android.settings` (FallbackHome). Wait on `currentPackageName` instead.
 - **Location is foreground-only:** fixes only reach foreground apps. A location test has to put an activity on screen first.
-- **Native libraries:** apps that ship only x86_64 `.so` files won't run. arm64 libraries are fine.
+- **Native libraries:** apps that ship only x86_64 or 32-bit Arm `.so` files won't run, on any version of Android. arm64 libraries are fine.
 - The engine has its own list of [known gaps](https://github.com/chingiz/droidcrate-engine#known-gaps).
 
 ## Uninstall
@@ -335,7 +371,7 @@ rm -rf ~/.droidcrate ~/Library/Caches/droidcrate-engine
 
 ## Credits
 
-The Android that native runs is [AOSP](https://source.android.com), built and published by [redroid](https://github.com/remote-android/redroid-doc), with a patched build of AOSP's ART. Sim is Google's [droidsim](https://developer.android.com/tools/agents/android-cli), part of the Android CLI.
+The Android that native runs is [AOSP](https://source.android.com), as Google builds and publishes it for its emulator, with a patched build of AOSP's ART and drivers of its own; drawing is done by Google's [SwiftShader](https://github.com/google/swiftshader). Sim is Google's [droidsim](https://developer.android.com/tools/agents/android-cli), part of the Android CLI.
 
 ## License
 

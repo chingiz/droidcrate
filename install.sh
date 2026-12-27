@@ -8,7 +8,7 @@
 #   1. installs the dependencies with Homebrew, skipping any you already have:
 #      android-platform-tools (adb), android-cli (droidsim)
 #   2. puts droidcrate in ~/.droidcrate/src and links it into Homebrew's bin directory
-#   3. runs `droidcrate doctor`; with --up it also sets up the native backend (a 694 MB download)
+#   3. runs `droidcrate doctor`; with --up it also sets up the native backend (a 769 MB download)
 #
 # Env: DROIDCRATE_REPO (owner/name), DROIDCRATE_REF (branch or tag), DROIDCRATE_SRC (install dir)
 set -euo pipefail
@@ -28,7 +28,7 @@ main() {
   for arg in "$@"; do
     case "$arg" in
       --up) up=1 ;;
-      -h|--help) echo "usage: install.sh [--up]   (--up also sets up the native backend, a 694 MB download)"; return 0 ;;
+      -h|--help) echo "usage: install.sh [--up]   (--up also sets up the native backend, a 769 MB download)"; return 0 ;;
       *) fail "unknown option: $arg" ;;
     esac
   done
@@ -91,7 +91,7 @@ main() {
   echo
   echo "${G}${B}droidcrate $(droidcrate version) is installed.${N}"
   [[ $up -eq 1 ]] \
-    || echo "  droidcrate up            # start real Android in a window, or update it (the first time: a 694 MB download)"
+    || echo "  droidcrate up            # start real Android in a window, or update it (the first time: a 769 MB download)"
   echo "  droidcrate run app.apk   # run an APK (add --native for real Android, --sim for droidsim)"
   echo "  droidcrate help          # everything else"
 }

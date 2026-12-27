@@ -78,10 +78,10 @@ class LimitsProbeTest {
     }
 
     // 2b. Runtime permissions: the system dialog appears (permission still revoked)
-    @Test fun permissionDialogShown() {
+    @Test fun permissionDialogShown() {   // it was a part of the package installer before Android 10
         val device = UiDevice.getInstance(instr)
         ctx.startActivity(Intent(ctx, ProbePermissionActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-        val shown = device.wait(Until.hasObject(By.pkg(Pattern.compile(".*permissioncontroller.*"))), 10_000)
+        val shown = device.wait(Until.hasObject(By.pkg(Pattern.compile(".*(permissioncontroller|packageinstaller).*"))), 10_000)
         device.pressBack()
         assertTrue("no permission dialog appeared (events: ${events().takeLast(3)})", shown == true)
     }

@@ -2,7 +2,7 @@
 # droidcrate: one CLI, two Android backends, for running APKs locally on a Mac. No VM, no emulator.
 #
 #   sim     -> droidsim (`android apksim`): ~1 s start, ~0.5 GB, fake system services
-#   native  -> droidcrate-engine: real Android 15 as ordinary macOS processes (experimental)
+#   native  -> droidcrate-engine: real Android as ordinary macOS processes (experimental). 15, or another one with --api
 #
 # Exit codes for `run` match apksim:
 #   0 ok/exited, 1 app crashed, 2 could not start, 3 ANR, 124 still running at timeout (launch-check pass)
@@ -28,6 +28,8 @@ STATE_DIR="${DROIDCRATE_STATE:-$HOME/.droidcrate}"
 BOOT_TIMEOUT="${DROIDCRATE_BOOT_TIMEOUT:-120}"
 OLD_VM="${DROIDCRATE_VM:-droidcrate}"                 # the Lima VM that 0.1 made for its box backend
 SHOW_SECURE="${DROIDCRATE_SHOW_SECURE:-1}"            # 1: show FLAG_SECURE screens in the window and screenshots
+DEFAULT_API=35                                       # Android 15
+API=""                                               # the version that --api asked for
 
 mkdir -p "$STATE_DIR"
 
@@ -45,7 +47,11 @@ instance_index() {   # instance name -> 0..19 (stable)
 }
 sim_port()   { echo $(( SIM_BASE_PORT + 2 * $(instance_index "$1") )); }
 sim_serial() { echo "127.0.0.1:$(sim_port "$1")"; }
-native_serial() { echo "127.0.0.1:$(( NATIVE_BASE_PORT + $(instance_index "$1") ))"; }
+native_serial() { echo "127.0.0.1:$(( NATIVE_BASE_PORT + $(native_index "$1") ))"; }
+native_index() {   # like instance_index, but the devices of --api (api24, and t-api24 for tests) have a port of their own each
+  if [[ "$1" =~ ^(t-)?api(2[4-9]|3[0-9])$ ]]; then echo $(( (BASH_REMATCH[2] - 15) % 20 + (${#BASH_REMATCH[1]} ? 20 : 0) ))
+  else instance_index "$1"; fi
+}
 
 profile_display() {  # profile -> "width height dpi"
   case "$1" in
@@ -93,18 +99,15 @@ apk_uses_gms() {
 
 proxy_args() {   # proxy_args <the Mac's address, as Android sees it>: DROIDCRATE_PROXY* as boot args
   if [[ -n "${DROIDCRATE_PROXY_PAC:-}" ]]; then
-    echo "androidboot.redroid_net_proxy_type=pac"
-    echo "androidboot.redroid_net_proxy_pac=$DROIDCRATE_PROXY_PAC"
+    echo "androidboot.droidcrate_pac=$DROIDCRATE_PROXY_PAC"
   elif [[ -n "${DROIDCRATE_PROXY:-}" ]]; then
     local p="${DROIDCRATE_PROXY#*://}" host port
     p="${p%/}"; host="${p%:*}"; port="${p##*:}"
     [[ "$host" == "$p" ]] && port=3128
     # a proxy on the Mac's own localhost has another address inside Android
     case "$host" in localhost|127.0.0.1) host="$1" ;; esac
-    echo "androidboot.redroid_net_proxy_type=static"
-    echo "androidboot.redroid_net_proxy_host=$host"
-    echo "androidboot.redroid_net_proxy_port=$port"
-    [[ -n "${DROIDCRATE_PROXY_EXCLUDE:-}" ]] && echo "androidboot.redroid_net_proxy_exclude_list=$DROIDCRATE_PROXY_EXCLUDE"
+    echo "androidboot.droidcrate_proxy=$host:$port"
+    [[ -z "${DROIDCRATE_PROXY_EXCLUDE:-}" ]] || echo "androidboot.droidcrate_proxy_exclude=$DROIDCRATE_PROXY_EXCLUDE"
   fi
   return 0
 }
@@ -139,7 +142,7 @@ launch_app() {   # launch_app <serial> <package>: start the launcher activity
             -a android.intent.action.MAIN -c android.intent.category.LAUNCHER "$pkg" 2>/dev/null \
           | tr -d '\r' | tail -1)"
   if [[ "$comp" == */* ]]; then
-    out="$(adb -s "$serial" shell am start -W -n "$comp" 2>&1)"
+    out="$(tmo 30 adb -s "$serial" shell am start -W -n "$comp" 2>&1 || true)"   # Android 7 waits forever for an activity that ends at once
     [[ "$out" != *Error* ]] && return 0
     log "am start failed: $out"
   fi
@@ -147,7 +150,7 @@ launch_app() {   # launch_app <serial> <package>: start the launcher activity
 }
 
 # ---------- native backend (droidcrate-engine) ----------
-# The engine is a program of its own that knows nothing of droidcrate: it runs Android 15 as
+# The engine is a program of its own that knows nothing of droidcrate: it runs Android as
 # ordinary macOS processes and shows it in its own window. Each instance is a folder in STATE_DIR/native.
 find_engine() {
   local e
@@ -164,60 +167,150 @@ engine_checkout() {   # where the engine is, or belongs: its source next to a cl
 need_engine() {   # sets ENGINE
   ENGINE="$(find_engine)" || die "the native backend isn't installed (run: droidcrate up)"
 }
-engine_home()    { (cd "$(dirname "$1")/.." && pwd); }   # the engine's folder, which has Android's files
+engine_home()    { [[ -n "$1" ]] || die "no engine"; (cd "$(dirname "$1")/.." && pwd); }   # the engine's folder, which has Android's files
 native_dir()     { echo "$STATE_DIR/native/$1"; }
 native_running() { ENGINE="$(find_engine)" && "$ENGINE" status "$(native_dir "$1")" >/dev/null 2>&1; }
 
-engine_install() {   # engine_install <folder> <instance>: get the engine, or its newer version; `up` restarts that instance
-  local home="$1" keep="$2" tmp new f why="" rule=()
+# Each version of Android is a folder rootfs-<api> next to the engine, and versions/<api>/version there describes it.
+# A device keeps the version it was made with. It is written in <instance>.android.
+has_android()    { [[ -e "$1/rootfs-$2.ready" ]]; }      # has_android <engine's folder> <api>: whether its files are there
+all_versions()   { (cd "$1/versions" 2>/dev/null && ls -d [0-9]* | tr '\n' ' '); }
+version_of() {   # version_of <engine's folder> <api> <RELEASE|DOWNLOAD|DISK>
+  [[ "$2" =~ ^[0-9]+$ && -f "$1/versions/$2/version" ]] || die "there is no Android with API $2 here. These are: $(all_versions "$1")"
+  (. "$1/versions/$2/version"; echo "${!3}")
+}
+android_name()   { local n; n="$(version_of "$(engine_home "$ENGINE")" "$1" RELEASE)" || exit 2; echo "Android $n"; }
+api_flag()       { [[ "$1" != "$DEFAULT_API" ]] && echo " --api $1" || true; }
+api_given() {    # api_given <value of --api>: sets API
+  [[ "${1:-}" =~ ^[0-9]+$ ]] || die "--api needs a number, such as --api 24 for Android 7.0 (droidcrate versions lists them)"
+  API="$1"
+}
+api_instance()   { if [[ -z "$API" || "$API" == "$DEFAULT_API" ]]; then echo a1; else echo "api$API"; fi; }   # the device that --api means
+instance_api() { # instance_api <instance>: the version it has, or gets if it is new
+  local dir; dir="$(native_dir "$1")"
+  if [[ -s "$dir.android" ]]; then cat "$dir.android"
+  elif [[ ! -d "$dir/data/system" && "$1" =~ ^(t-)?api([0-9]+)$ ]]; then echo "${BASH_REMATCH[2]}"
+  else echo "$DEFAULT_API"; fi
+}
+choose_api() {   # choose_api <instance> [fresh]: the same, but --api wins if there is no data yet
+  local has; has="$(instance_api "$1")"
+  if [[ -n "$API" && "$API" != "$has" ]]; then
+    [[ -n "${2:-}" || ! -d "$(native_dir "$1")/data" ]] || die "'$1' is $(android_name "$has"), and its data can't go to another version. Take another --instance, or --fresh to start it anew"
+    has="$API"
+  fi
+  echo "$has"
+}
+need_android() { # need_android <api>: what --api asks for is downloaded, if it isn't there yet
+  local home name; home="$(engine_home "$ENGINE")"
+  ! has_android "$home" "$1" || return 0
+  [[ "$1" != "$DEFAULT_API" ]] || die "native has no Android files yet (run: droidcrate up)"
+  name="$(android_name "$1")" || exit 2
+  [[ -n "$API" ]] || die "$name isn't on this Mac (run: droidcrate up$(api_flag "$1"))"
+  "$home/scripts/setup.sh" --api "$1" >&2 || die "could not set up $name; run 'droidcrate up$(api_flag "$1")' to continue"
+}
+only_with() {    # only_with <file> <instance> <its api> <what>: some things need a file in versions/<api>/, and not each version has it yet
+  [[ ! -e "$(engine_home "$ENGINE")/versions/$3/$1" ]] || return 0
+  local name; name="$(android_name "$3")" || exit 2
+  die "$4 only with Android 15 for now, and '$2' is $name"
+}
+
+ask() {   # ask <question>: yes only if somebody at the terminal says so. Not from stdin: `curl | bash` may have started this
+  local answer=""
+  [[ -t 2 ]] && ( : </dev/tty ) 2>/dev/null || return 1
+  printf "%s [y/N] " "$1" >&2; read -r answer </dev/tty || true
+  case "$answer" in y|Y|yes|Yes|YES) return 0 ;; esac
+  return 1
+}
+
+engine_install() {   # engine_install <folder> <instance> <api> [--accept-license]: get the engine, or its newer version; `up` restarts that instance
+  local home="$1" keep="$2" api="$3" license="${4:-}" next="$STATE_DIR/engine.next" new f why="" rule=()
   [[ "$(cat "$home/VERSION" 2>/dev/null)" != "$ENGINE_VERSION" ]] || return 0
   [[ "$(uname -m)" == arm64 ]] || die "the native backend needs an Apple Silicon Mac"
   [[ ! -e "$home" || -f "$home/VERSION" ]] || die "$home is in the way: it isn't an installed engine"
   for f in "$STATE_DIR"/native/*/; do
     [[ -d "$f" && "$(basename "$f")" != "$keep" ]] && native_running "$(basename "$f")" && die "stop native instance '$(basename "$f")' first: droidcrate stop --native --instance $(basename "$f")"
   done
-  mkdir -p "$STATE_DIR"; tmp="$(mktemp -d "$STATE_DIR/engine.XXXXXX")"; new="$tmp/droidcrate-engine-$ENGINE_VERSION"
-  [[ -z "$ENGINE_TEAM" ]] || rule=(-R="anchor apple generic and certificate leaf[subject.OU] = \"$ENGINE_TEAM\"")
-  log "downloading droidcrate-engine $ENGINE_VERSION (5 MB)"
-  if ! curl -fsSL --retry 3 -o "$tmp/engine.tar.gz" "$ENGINE_URL"; then why="could not download $ENGINE_URL"
-  elif [[ "$(shasum -a 256 < "$tmp/engine.tar.gz" | cut -d' ' -f1)" != "$ENGINE_SHA256" ]]; then why="the download isn't the expected file (checksum differs)"
-  elif ! tar -xzf "$tmp/engine.tar.gz" -C "$tmp"; then why="could not unpack the engine"
-  elif ! codesign --verify --strict ${rule[@]+"${rule[@]}"} "$new/bin/droidcrate-engine" 2>/dev/null; then
-    why="the engine's signature isn't valid"
+  # Everything is made ready next to the installed version, which works until then. An interrupted download goes on there.
+  new="$next/droidcrate-engine-$ENGINE_VERSION"
+  if [[ ! -e "$next/checked" || ! -d "$new" ]]; then
+    rm -rf "$next"; mkdir -p "$next"
+    [[ -z "$ENGINE_TEAM" ]] || rule=(-R="anchor apple generic and certificate leaf[subject.OU] = \"$ENGINE_TEAM\"")
+    log "downloading droidcrate-engine $ENGINE_VERSION (24 MB)"
+    if ! curl -fsSL --retry 3 -o "$next/engine.tar.gz" "$ENGINE_URL"; then why="could not download $ENGINE_URL"
+    elif [[ "$(shasum -a 256 < "$next/engine.tar.gz" | cut -d' ' -f1)" != "$ENGINE_SHA256" ]]; then why="the download isn't the expected file (checksum differs)"
+    elif ! tar -xzf "$next/engine.tar.gz" -C "$next"; then why="could not unpack the engine"
+    elif ! codesign --verify --strict ${rule[@]+"${rule[@]}"} "$new/bin/droidcrate-engine" 2>/dev/null; then
+      why="the engine's signature isn't valid"
+    fi
+    [[ -z "$why" ]] || { rm -rf "$next"; die "$why"; }
+    rm "$next/engine.tar.gz"; : >"$next/checked"
   fi
-  [[ -z "$why" ]] || { rm -rf "$tmp"; die "$why"; }
-  if native_running "$keep"; then log "restarting '$keep' for the update; its data is kept"; native_stop "$keep"; fi
+  version_of "$new" "$api" RELEASE >/dev/null || exit 2
+  has_android "$home" "$api" || "$new/scripts/setup.sh" --api "$api" $license >&2 || die "nothing was changed yet; run 'droidcrate up$(api_flag "$api")' again to go on"
+  if native_running "$keep"; then log "restarting '$keep' for the update"; native_stop "$keep"; fi
   if [[ -d "$home" ]]; then   # an update keeps Android's files
-    for f in rootfs rootfs.ready; do [[ ! -e "$home/$f" ]] || mv "$home/$f" "$new/"; done
+    for f in "$home"/rootfs*; do [[ ! -e "$f" || -e "$new/$(basename "$f")" ]] || mv "$f" "$new/"; done
     if [[ -d "$home/google/apps" && -d "$new/google" ]]; then mv "$home/google/apps" "$new/google/"; fi   # microG, see google_setup
-    mv "$home" "$tmp/old"
+    mv "$home" "$next/old"
   fi
-  mv "$new" "$home"; rm -rf "$tmp"
+  mv "$new" "$home"; rm -rf "$next"
   log "installed droidcrate-engine $ENGINE_VERSION in $home (free for personal use: $ENGINE_REPO/blob/main/LICENSE)"
+  for f in $(all_versions "$home"); do   # the other versions get the new parts, too; native_setup does it for this one
+    [[ "$f" != "$api" ]] && has_android "$home" "$f" || continue
+    log "preparing Android $(version_of "$home" "$f" RELEASE) for this engine"
+    "$home/scripts/setup.sh" --api "$f" >&2 || log "that didn't work; try: droidcrate up$(api_flag "$f")"
+  done
 }
 
-native_setup() {   # native_setup <instance>: install the engine and Android's files (a download of 694 MB), or update both
-  local home
-  if [[ -n "$ENGINE" ]]; then need_engine; home="$(engine_home "$ENGINE")"
-  else
-    home="$(engine_checkout)"
-    [[ -f "$home/Makefile" ]] || engine_install "$home" "$1"   # with its source there, setup.sh builds it
+native_setup() {   # native_setup <instance> <api> [--accept-license]: install the engine and Android's files (a download of some 100 MB), or update both
+  local home api="$2" license="${3:-}"
+  if [[ -n "$ENGINE" ]]; then need_engine; home="$(engine_home "$ENGINE")"; else home="$(engine_checkout)"; fi
+  if [[ "$api" == "$DEFAULT_API" ]] && ! has_android "$home" "$api" && old_devices | holds .; then
+    log "from this version on, native runs Android 15 as Google publishes it. Your devices move there when they start:"
+    log "  apps with their data and permissions, and the files in /sdcard"
+    log "  what can't move: settings, accounts and contacts; and apps that keep keys in Android's key store start anew"
+    [[ -n "$license" ]] || ask "Set up the new Android? The old devices are kept until you say they can go." || die "nothing was changed (without a terminal, --accept-license answers for you)"
   fi
-  "$home/scripts/setup.sh" >&2 || die "could not set up the engine; run 'droidcrate up' again to continue"
+  # with its source there, setup.sh builds the engine
+  [[ -n "$ENGINE" || -f "$home/Makefile" ]] || engine_install "$home" "$1" "$api" "$license"
+  version_of "$home" "$api" RELEASE >/dev/null || exit 2
+  "$home/scripts/setup.sh" --api "$api" $license >&2 || die "could not set up the engine; run 'droidcrate up$(api_flag "$api")' again to continue"
+}
+
+# Up to 0.3 native's Android wasn't Google's own but redroid's, a newer edition of Android 15, and Android can't use the data of
+# a newer edition of itself. So such a device is put aside, a new one takes its name, and gets the apps and files of the old one.
+old_devices() {   # the names of the devices that are still from then
+  local d
+  for d in "$STATE_DIR"/native/*/; do [[ ! -d "${d}data/system" || -e "${d%/}.android" ]] || basename "$d"; done
+}
+native_put_aside() {   # native_put_aside <instance> <api>: before its start
+  local dir old f; dir="$(native_dir "$1")"; old="$STATE_DIR/before/$1"
+  [[ ! -e "$dir.android" ]] || return 0
+  if [[ -d "$dir/data/system" && ! -e "$old" ]]; then
+    native_stop "$1"
+    mkdir -p "$STATE_DIR/before"; mv "$dir" "$old"; mkdir "$dir"
+    for f in window mac-camera; do [[ ! -e "$old/$f" ]] || cp "$old/$f" "$dir/"; done
+  fi
+  mkdir -p "$STATE_DIR/native"; echo "$2" >"$dir.android"
+}
+native_move() {   # native_move <instance>: once the new device is up
+  local old="$STATE_DIR/before/$1"
+  [[ -d "$old" && ! -e "$old.moved" ]] || return 0
+  log "moving the apps and files of '$1' to the new Android"
+  if "$(engine_home "$ENGINE")/scripts/move-device.py" "$old" "$(native_dir "$1")" >&2; then : >"$old.moved"
+  else log "that didn't work; the old device is still in $old, and the next start tries again"; fi
 }
 
 native_net_args() {   # DNS and proxy as boot args, one per line
   # Without DROIDCRATE_DNS the engine asks whatever DNS server the Mac uses at the moment.
-  local dns="${DROIDCRATE_DNS:-}" d i=0
-  for d in ${dns//,/ }; do i=$((i+1)); echo "androidboot.redroid_net_dns$i=$d"; done
-  [[ $i == 0 ]] || echo "androidboot.redroid_net_ndns=$i"
+  [[ -z "${DROIDCRATE_DNS:-}" ]] || echo "androidboot.droidcrate_dns=${DROIDCRATE_DNS// /}"
   proxy_args 10.0.2.2   # Android's own address, which is the Mac's localhost
 }
 
-google_setup() {   # Android's files with Google Play services (microG), next to the ones without; quick if they are there
+google_setup() {   # google_setup <api>: Android's files with Google Play services (microG), next to the ones without; quick if they are there
   local home; home="$(engine_home "$ENGINE")"
   [[ -x "$home/scripts/google.sh" ]] || die "this engine is too old for Google Play services (run: droidcrate up)"
-  "$home/scripts/google.sh" >&2 || die "could not set up Google Play services; try 'droidcrate google on' again, or without them: droidcrate google off"
+  ROOT="rootfs-$1" "$home/scripts/google.sh" >&2 || die "could not set up Google Play services; try 'droidcrate google on' again, or without them: droidcrate google off"
 }
 
 google_hello() {   # google_hello <file>: a new Android with microG introduces itself to Google; microG writes the file when that is done
@@ -229,20 +322,28 @@ google_hello() {   # google_hello <file>: a new Android with microG introduces i
 }
 
 native_start() {   # native_start <instance> <profile> [fresh]
-  local inst="$1" profile="$2" fresh="${3:-}" dir serial w h dpi a net="" args=() pid known
+  local inst="$1" profile="$2" fresh="${3:-}" dir serial w h dpi a net="" args=() pid known api name root
   [[ "$inst" =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ ]] || die "an instance name has only letters, digits, '.', '_' and '-'"
   need_engine
   need adb "Install Android platform-tools: brew install --cask android-platform-tools"
-  [[ -e "$(engine_home "$ENGINE")/rootfs.ready" ]] || die "the engine has no Android files yet (run: droidcrate up)"
-  dir="$(native_dir "$inst")"; serial="$(native_serial "$inst")"
+  api="$(choose_api "$inst" "$fresh")" || exit 2
+  need_android "$api"
+  name="$(android_name "$api")" || exit 2
+  dir="$(native_dir "$inst")"; serial="$(native_serial "$inst")"; root="$(engine_home "$ENGINE")/rootfs-$api"
   read -r w h dpi <<<"$(profile_display "$profile")"
   while IFS= read -r a; do args+=(--set "$a"); net="$net$a,"; done < <(native_net_args)
   if [[ -e "$dir.google" ]]; then
-    native_running "$inst" || google_setup
-    args+=(--root "$(engine_home "$ENGINE")/rootfs-google"); net="${net}google,"
+    only_with droidcrate-google.jar "$inst" "$api" "Google Play services (droidcrate google off --instance $inst) work"
+    native_running "$inst" || google_setup "$api"
+    root="$root-google"; net="${net}google,"
   fi
 
-  if [[ -n "$fresh" ]]; then native_stop "$inst"; rm -rf "$dir"; fi
+  if [[ -n "$fresh" ]]; then
+    native_stop "$inst"; rm -rf "$dir"
+    [[ ! -d "$STATE_DIR/before/$inst" ]] || : >"$STATE_DIR/before/$inst.moved"   # not wanted here any more
+    mkdir -p "$STATE_DIR/native"; echo "$api" >"$dir.android"
+  fi
+  native_put_aside "$inst" "$api"
   if native_running "$inst" && [[ "$(cat "$dir.net" 2>/dev/null)" != "$net" ]]; then
     log "native '$inst' was started with other settings; restarting it, data is kept"
     native_stop "$inst"
@@ -252,15 +353,16 @@ native_start() {   # native_start <instance> <profile> [fresh]
       || die "port ${serial##*:} is in use, perhaps by another native instance; use another --instance, or DROIDCRATE_NATIVE_BASE_PORT"
     mkdir -p "$STATE_DIR/native"
     printf '%s' "$net" >"$dir.net"; echo "$profile" >"$dir.profile"
-    log "starting Android '$inst' ($profile) on port ${serial##*:}"
+    log "starting $name '$inst' ($profile) on port ${serial##*:}"
     # In a session of its own: Ctrl-C and closing the terminal end droidcrate, not Android.
-    perl -MPOSIX -e 'POSIX::setsid(); exec @ARGV' "$ENGINE" boot --instance "$dir" --port "${serial##*:}" \
+    perl -MPOSIX -e 'POSIX::setsid(); exec @ARGV' "$ENGINE" boot --instance "$dir" --root "$root" --port "${serial##*:}" \
       --size "${w}x$h@$dpi" ${args[@]+"${args[@]}"} >"$dir.log" 2>&1 </dev/null &
     pid=$!
   fi
   known="$dir/data/data/com.google.android.gms/shared_prefs/checkin.xml"
   wait_booted "$serial" "droidcrate logs $inst" "${pid:-}"
   show_secure_screens "$serial"
+  native_move "$inst"
   if [[ -n "${pid:-}" && -e "$dir.google" && ! -s "$known" ]]; then google_hello "$known"; fi
   echo "$serial"
 }
@@ -327,26 +429,34 @@ sim_stop() {
 no_box() { die "the box backend and its VM are gone since 0.2.0; --native runs the same Android without one (install it with: droidcrate up)"; }
 
 cmd_up() {   # set native up, or update it, then start a device and open its window
-  local inst="a1" profile="phone" headless="" serial
+  local inst="" profile="phone" headless="" license="" serial api name
   while [[ $# -gt 0 ]]; do
     case "$1" in
       --headless) headless=1; shift ;;
+      --accept-license) license="$1"; shift ;;
+      --api) api_given "${2:-}"; shift 2 ;;
       --instance|--profile) [[ $# -ge 2 ]] || die "$1 needs a value"
                             if [[ "$1" == --instance ]]; then inst="$2"; else profile="$2"; fi; shift 2 ;;
       --native|--accept-eula) shift ;;   # what 0.1.7 called it, and what did something there
-      *) die "usage: droidcrate up [--headless] [--instance N] [--profile phone|tablet|...]" ;;
+      *) die "usage: droidcrate up [--api N] [--headless] [--instance NAME] [--profile phone|tablet|...] [--accept-license]" ;;
     esac
   done
   profile_display "$profile" >/dev/null
-  native_setup "$inst"
+  inst="${inst:-$(api_instance)}"
+  if ENGINE="$(find_engine)"; then api="$(choose_api "$inst")" || exit 2; else api="${API:-$(instance_api "$inst")}"; fi
+  ENGINE="${DROIDCRATE_ENGINE:-}"
+  native_setup "$inst" "$api" "$license"
   serial="$(native_start "$inst" "$profile")" || exit 2
+  need_engine; name="$(android_name "$api")" || exit 2
   [[ -n "$headless" ]] || native_window "$inst" "droidcrate $inst"
-  log "ready: '$inst' is running at $serial. It keeps running until: droidcrate stop$([[ "$inst" == a1 ]] || echo " $inst")"
+  log "ready: '$inst' ($name) is running at $serial. It keeps running until: droidcrate stop$([[ "$inst" == a1 ]] || echo " $inst")"
+  if [[ "$api" != "$DEFAULT_API" ]] && old_devices | holds .; then log "your devices from before this version move to the new Android 15 with: droidcrate up"; fi
+  remove_old_android
   remove_old_vm
 }
 
 cmd_run() {
-  local apk="" backend="auto" timeout="" headless="" inst="a1" profile="phone" fresh="" pkg="" needs=""
+  local apk="" backend="auto" timeout="" headless="" inst="" profile="phone" fresh="" pkg="" needs=""
   while [[ $# -gt 0 ]]; do
     case "$1" in
       --backend) backend="$2"; shift 2 ;;
@@ -355,6 +465,7 @@ cmd_run() {
       --native) backend="native"; shift ;;
       --needs) needs="$2"; shift 2 ;;            # permissions,deeplinks,multiprocess,network,...
       --timeout) timeout="$2"; shift 2 ;;
+      --api) api_given "${2:-}"; shift 2 ;;
       --headless) headless=1; shift ;;
       --instance) inst="$2"; shift 2 ;;
       --profile) profile="$2"; shift 2 ;;
@@ -364,9 +475,14 @@ cmd_run() {
       *) apk="$1"; shift ;;
     esac
   done
-  [[ -n "$apk" && -f "$apk" ]] || die "usage: droidcrate run app.apk [--sim|--native] [--needs permissions,...] [--headless] [--timeout S]"
+  [[ -n "$apk" && -f "$apk" ]] || die "usage: droidcrate run app.apk [--sim|--native] [--api N] [--needs permissions,...] [--headless] [--timeout S]"
 
   case "$backend" in auto|sim|native) ;; box) no_box ;; *) die "unknown backend '$backend' (sim|native)" ;; esac
+  if [[ -n "$API" ]]; then
+    [[ "$backend" != sim ]] || die "only native has a choice of Android versions (--api)"
+    backend=native
+  fi
+  inst="${inst:-$(api_instance)}"
   if [[ "$backend" == "auto" ]]; then
     local why=""
     if [[ -n "$needs" ]]; then why="--needs $needs"
@@ -388,7 +504,7 @@ cmd_run() {
   fi
 
   # native: real Android behind adb
-  if [[ ! -e "$(native_dir "$inst").google" ]] && apk_uses_gms "$apk"; then
+  if [[ ! -e "$(native_dir "$inst").google" && "$(instance_api "$inst")" == "$DEFAULT_API" ]] && apk_uses_gms "$apk"; then
     log "this app uses Google Play services; to switch them on: droidcrate google on$([[ "$inst" == a1 ]] || echo " --instance $inst")"
   fi
   local serial; serial="$(native_start "$inst" "$profile" "$fresh")" || exit 2
@@ -423,27 +539,35 @@ cmd_run() {
   done
 }
 
-cmd_serial() {   # droidcrate serial sim|native [--instance N] [--profile P]
+cmd_serial() {   # droidcrate serial sim|native [--api N] [--instance N] [--profile P]
   local backend="${1:-}"; shift || true
-  local inst="a1" profile="phone"
+  local inst="" profile="phone"
   while [[ $# -gt 0 ]]; do
-    case "$1" in --instance) inst="$2"; shift 2 ;; --profile) profile="$2"; shift 2 ;; *) die "unknown flag $1" ;; esac
+    case "$1" in
+      --instance) inst="$2"; shift 2 ;;
+      --profile) profile="$2"; shift 2 ;;
+      --api) api_given "${2:-}"; shift 2 ;;
+      *) die "unknown flag $1" ;;
+    esac
   done
+  [[ -z "$API" || "$backend" != sim ]] || die "only native has a choice of Android versions (--api)"
+  inst="${inst:-$(api_instance)}"
   case "$backend" in
     sim) sim_start_adbd "$inst" ;;
     box) no_box ;;
     native) native_start "$inst" "$profile" ;;
-    *) die "usage: droidcrate serial sim|native [--instance N]" ;;
+    *) die "usage: droidcrate serial sim|native [--api N] [--instance NAME]" ;;
   esac
 }
 
 cmd_test() {   # run connected tests: unannotated on sim, annotated on native
-  local gradle="./gradlew" task="connectedDebugAndroidTest" only=""
+  local gradle="./gradlew" task="connectedDebugAndroidTest" only="" inst="t-native"
   while [[ $# -gt 0 ]]; do
     case "$1" in
       --annotation) ANNOTATION="$2"; shift 2 ;;
       --task) task="$2"; shift 2 ;;
       --only) only="$2"; shift 2 ;;    # sim|native
+      --api) api_given "${2:-}"; [[ "$API" == "$DEFAULT_API" ]] || inst="t-api$API"; shift 2 ;;   # for the tests on native
       --native) shift ;;               # the default
       *) die "unknown flag $1" ;;
     esac
@@ -461,7 +585,7 @@ cmd_test() {   # run connected tests: unannotated on sim, annotated on native
       "-Pandroid.testInstrumentationRunnerArguments.notAnnotation=$ANNOTATION" && rc_sim=pass || rc_sim=FAIL
   fi
   if [[ "$only" != sim ]]; then
-    serial="$(native_start t-native phone)" || exit 2
+    serial="$(native_start "$inst" phone)" || exit 2
     log "native: tests WITH @${ANNOTATION##*.} on $serial"
     ANDROID_SERIAL="$serial" "$gradle" "$task" \
       "-Pandroid.testInstrumentationRunnerArguments.annotation=$ANNOTATION" && rc_native=pass || rc_native=FAIL
@@ -471,16 +595,18 @@ cmd_test() {   # run connected tests: unannotated on sim, annotated on native
 }
 
 leading_flags() {   # leading_flags <default backend> "$@": sets inst, backend and flags_n (how many arguments that took)
-  inst="a1" backend="$1"; shift
+  inst="" backend="$1"; shift
   local n=$#
   while [[ $# -gt 0 ]]; do
     case "$1" in
       --instance) [[ $# -ge 2 ]] || die "--instance needs a name"; inst="$2"; shift 2 ;;
+      --api) api_given "${2:-}"; shift 2 ;;
       --sim|--native) backend="${1#--}"; shift ;;
       --box) no_box ;;
       *) break ;;
     esac
   done
+  inst="${inst:-$(api_instance)}"
   flags_n=$(( n - $# ))
 }
 
@@ -492,12 +618,21 @@ cmd_shell_like() {   # screenshot / input / logcat / location on native, or on s
   local serial; serial="$(native_serial "$inst")"
   adb connect "$serial" >/dev/null 2>&1 || true   # in case the adb server restarted and dropped it
   case "$sub" in
-    screenshot) adb -s "$serial" exec-out screencap -p >"${1:-screenshot.png}"; echo "${1:-screenshot.png}" ;;
+    screenshot) adb -s "$serial" exec-out screencap -p >"${1:-screenshot.png}"
+                if [[ ! -s "${1:-screenshot.png}" ]]; then
+                  rm -f "${1:-screenshot.png}"
+                  die "no picture: before Android 15, an app can forbid screenshots of its screen (FLAG_SECURE). The window shows it"
+                fi
+                echo "${1:-screenshot.png}" ;;
     input)      adb -s "$serial" shell input "$@" ;;
     logcat)     adb -s "$serial" logcat "$@" ;;
     location)   # droidcrate location <lat> <lng>: feeds a mock "gps" provider (there is no real one)
                 [[ $# -eq 2 ]] || die "usage: droidcrate location <lat> <lng>"
                 # the shell may only add test providers once it holds the mock_location app-op
+                if adb -s "$serial" shell ls /system/bin/droidcrate-location 2>&1 | holds "^/"; then   # before Android 12
+                  adb -s "$serial" shell droidcrate-location "$1" "$2" || die "could not set the location (see the error above)"
+                  return
+                fi
                 adb -s "$serial" shell appops set com.android.shell android:mock_location allow
                 adb -s "$serial" shell cmd location set-location-enabled true
                 adb -s "$serial" shell cmd location providers add-test-provider gps >/dev/null 2>&1 || true  # may exist
@@ -528,20 +663,23 @@ cmd_camera() {   # droidcrate camera [on|off] [--instance N]: the Mac's camera f
   [[ "$backend" != sim ]] || die "only native can use the Mac's camera"
   need_engine
   [[ -d "$(native_dir "$inst")" ]] || die "no native instance '$inst' yet (droidcrate up starts it)"
+  only_with droidcrate-camera.rc "$inst" "$(instance_api "$inst")" "there are cameras"
   "$ENGINE" camera "$(native_dir "$inst")" ${want:+"$want"}
 }
 
 cmd_google() {   # droidcrate google [on|off] [--instance N]: Google Play services (microG) in a native instance
-  local want="" inst backend flags_n dir window="" profile
+  local want="" inst backend flags_n dir window="" profile api
   case "${1:-}" in on|off) want="$1"; shift ;; esac
   leading_flags native "$@"; shift "$flags_n"
   [[ $# -eq 0 ]] || die "usage: droidcrate google [on|off] [--instance N]"
   [[ "$backend" != sim ]] || die "only native can have Google Play services"
   need_engine; dir="$(native_dir "$inst")"
   if [[ -z "$want" ]]; then if [[ -e "$dir.google" ]]; then echo on; else echo off; fi; return; fi
-  [[ -e "$(engine_home "$ENGINE")/rootfs.ready" ]] || die "the engine has no Android files yet (run: droidcrate up)"
   if [[ "$want" == on ]]; then
-    google_setup
+    api="$(choose_api "$inst")" || exit 2
+    only_with droidcrate-google.jar "$inst" "$api" "Google Play services work"
+    need_android "$api"
+    google_setup "$api"
     mkdir -p "$STATE_DIR/native"; : >"$dir.google"
   else rm -f "$dir.google"; fi
   if native_running "$inst"; then
@@ -574,11 +712,10 @@ cmd_netcheck() {   # droidcrate netcheck [--instance N]: find the hop where Andr
     END { if (on && h) print h ":" p; else if (pac && u) print "PAC " u }' || true)"
   [[ -n "$proxy" ]] && info "the Mac uses a proxy: $proxy" || info "the Mac uses no HTTP proxy"
 
-  if ! ENGINE="$(find_engine)" || [[ ! -e "$(engine_home "$ENGINE")/rootfs.ready" ]]; then
-    # Android comes from Docker Hub; its registry answers 401 to anonymous requests
-    code="$(curl -sS -m 8 -o /dev/null -w '%{http_code}' https://registry-1.docker.io/v2/ 2>/dev/null || true)"
-    [[ "$code" == 401 || "$code" == 200 ]] && pass "Docker Hub (where 'droidcrate up' gets Android)" \
-      || fail "can't reach Docker Hub (got ${code:-no answer}); a VPN or proxy may block it, so run 'droidcrate up' once off the VPN"
+  if ! ENGINE="$(find_engine)" || ! has_android "$(engine_home "$ENGINE")" "$(instance_api "$inst")"; then
+    code="$(curl -sS -m 8 -o /dev/null -w '%{http_code}' https://dl.google.com/android/repository/sys-img/android/sys-img2-3.xml 2>/dev/null || true)"
+    [[ "$code" == 200 ]] && pass "dl.google.com (where 'droidcrate up' gets Android)" \
+      || fail "can't reach dl.google.com (got ${code:-no answer}); a VPN or proxy may block it, so run 'droidcrate up' once off the VPN"
     fail "the native backend isn't installed (droidcrate up)"; return 1
   fi
 
@@ -592,10 +729,14 @@ cmd_netcheck() {   # droidcrate netcheck [--instance N]: find the hop where Andr
   [[ "$dns" != *10.0.2.3* ]] || info "10.0.2.3 is the engine's: it asks the DNS server the Mac uses at the moment"
   line="$(adb -s "$serial" shell "ping -c 1 -W 3 $probe 2>&1 | head -1" 2>/dev/null | tr -d '\r' || true)"
   [[ "$line" == PING* ]] && pass "DNS lookup of $probe" || fail "Android can't resolve $probe ($line)"
-  line="$(adb -s "$serial" shell dumpsys connectivity 2>/dev/null | grep -m1 'NetworkAgentInfo{network{' || true)"
-  [[ "$line" == *"&VALIDATED&"* ]] && pass "Android's own internet check (network VALIDATED)" \
+  line="$(adb -s "$serial" shell dumpsys connectivity 2>/dev/null | grep -m1 'NetworkAgentInfo{.*network{' || true)"
+  [[ "$line" =~ [\&\ ]VALIDATED[\&\ ] ]] && pass "Android's own internet check (network VALIDATED)" \
     || fail "Android's own internet check has not passed (network not VALIDATED)"
   proxy="$(adb -s "$serial" shell dumpsys connectivity 2>/dev/null | grep -m1 -oE 'HttpProxy: \[[^]]*\] [0-9]+' || true)"
+  if [[ -z "$proxy" ]]; then   # Android 7 has one for all networks
+    line="$(adb -s "$serial" shell 'for i in global_proxy_pac_url global_http_proxy_host global_http_proxy_port; do settings get global $i; done' 2>/dev/null | tr -d '\r' | grep -v '^null$' | tr '\n' ' ' || true)"
+    [[ ! "$line" =~ ^[\ 0]*$ ]] && proxy="${line% }"
+  fi
   [[ -n "$proxy" ]] && info "Android's network proxy: ${proxy#HttpProxy: }" || info "Android uses no proxy"
 
   if [[ $problems -gt 0 ]]; then
@@ -632,6 +773,7 @@ cmd_logs() {   # droidcrate logs [instance] [--sim]
 cmd_window() {   # a window on a running instance, until it is closed
   local inst backend flags_n
   leading_flags native "$@"
+  [[ $flags_n -eq $# ]] || die "usage: droidcrate window [--api N] [--instance NAME]"
   [[ "$backend" != sim ]] || die "droidsim opens its own window (droidcrate run app.apk --sim)"
   need_engine
   native_running "$inst" || die "no running native instance '$inst' (droidcrate serial native starts it)"
@@ -664,11 +806,47 @@ cmd_status() {
     for f in "$STATE_DIR"/native/*/; do
       [[ -d "$f" ]] || continue
       local i; i="$(basename "$f")"
-      native_running "$i" && echo "  native $i  $(native_serial "$i")$([[ ! -e "${f%/}.google" ]] || echo "  with Google Play services")"
+      native_running "$i" && echo "  native $i  $(native_serial "$i")  $(android_name "$(instance_api "$i")")$([[ ! -e "${f%/}.google" ]] || echo "  with Google Play services")"
     done
   else echo "engine: not installed (run: droidcrate up)"
   fi
   return 0
+}
+
+cmd_versions() {   # droidcrate versions [remove N]
+  local home api d names running="" name
+  need_engine; home="$(engine_home "$ENGINE")"
+  [[ -d "$home/versions" ]] || die "this engine has only one version of Android (run: droidcrate up)"
+  if [[ $# -eq 0 ]]; then
+    printf '%-5s %-8s %-10s %-12s %s\n' API Android Download "On this Mac" Devices
+    for api in $(all_versions "$home"); do
+      names=""
+      for d in "$STATE_DIR"/native/*/; do
+        d="$(basename "$d")"
+        [[ -d "$(native_dir "$d")/data" && "$(instance_api "$d")" == "$api" ]] || continue
+        names="${names:+$names, }$d"; ! native_running "$d" || names="$names (running)"
+      done
+      printf '%-5s %-8s %-10s %-12s %s\n' "$api" "$(version_of "$home" "$api" RELEASE)" "$(version_of "$home" "$api" DOWNLOAD)" \
+        "$(if has_android "$home" "$api"; then du -sh "$home/rootfs-$api" 2>/dev/null | cut -f1 | tr -d ' '; else echo no; fi)" "${names:--}"
+    done
+    return
+  fi
+  [[ "$1" == remove && $# -eq 2 ]] || die "usage: droidcrate versions [remove N]"
+  api="$2"; name="$(android_name "$api")" || exit 2
+  [[ -d "$home/rootfs-$api" ]] || die "$name isn't on this Mac"
+  names=""
+  for d in "$STATE_DIR"/native/*/; do
+    d="$(basename "$d")"
+    [[ -d "$(native_dir "$d")/data" && "$(instance_api "$d")" == "$api" ]] || continue
+    names="${names:+$names, }$d"; ! native_running "$d" || running="$d"
+  done
+  [[ -z "$running" ]] || die "'$running' is running with $name; stop it first: droidcrate stop $running"
+  log "$name takes $(du -sh "$home/rootfs-$api" 2>/dev/null | cut -f1 | tr -d ' ')$([[ -z "$names" ]] || echo ". Devices that use it: $names. They keep their data, and need these files again to start")"
+  if ask "Delete the files of $name? 'droidcrate up$(api_flag "$api")' downloads them again ($(version_of "$home" "$api" DOWNLOAD))."; then
+    rm -f "$home/rootfs-$api.ready" "$home/rootfs-$api-google.ready"
+    rm -rf "$home/rootfs-$api" "$home/rootfs-$api-google"
+    log "deleted"
+  else log "kept them"; fi
 }
 
 # 0.1 ran its box backend in a Lima VM. Nothing uses that any more, but it still takes disk space and, while it runs, RAM.
@@ -679,18 +857,27 @@ old_vm() {   # the VM's folder, if it is still there and droidcrate made it
   [[ -n "$dir" ]] && grep -q redroid "$dir/lima.yaml" 2>/dev/null && echo "$dir"
 }
 
+remove_old_android() {   # what 0.3's Android left behind: its files, and the old copies of the devices that have moved. Only after a yes
+  local home f gone=() what=""
+  need_engine; home="$(engine_home "$ENGINE")"
+  for f in "$home/rootfs" "$home/rootfs-google"; do [[ ! -d "$f" ]] || { gone+=("$f" "$f.ready"); what="its files"; }; done
+  for f in "$STATE_DIR"/before/*.moved; do
+    [[ -e "$f" ]] || continue
+    gone+=("${f%.moved}" "$f"); what="${what:+$what, and }the old '$(basename "${f%.moved}")' with all apps and data in it"
+  done
+  [[ -n "$what" ]] || return 0
+  log "the Android of earlier versions isn't needed any more: $what (up to $(du -shc "${gone[@]}" 2>/dev/null | tail -1 | cut -f1 | tr -d ' ') on disk)"
+  if ask "Delete that? Look first if everything has moved: this can't be undone."; then
+    rm -rf "${gone[@]}"; rmdir "$STATE_DIR/before" 2>/dev/null || true; log "deleted"
+  else log "kept it; the next 'droidcrate up' asks again"; fi
+}
+
 remove_old_vm() {   # only after a yes: the apps and data in the VM go with it
-  local dir answer="" s
+  local dir s
   dir="$(old_vm)" || return 0
   log "the VM of the old box backend is still here ($(du -sh "$dir" 2>/dev/null | cut -f1 | tr -d ' ') on disk). droidcrate doesn't use it any more."
-  if [[ -t 2 ]] && ( : </dev/tty ) 2>/dev/null; then   # not stdin: `curl | bash` may have started this
-    printf "Delete it, with all apps and data in it? This can't be undone. [y/N] " >&2
-    read -r answer </dev/tty || true
-  fi
-  case "$answer" in
-    y|Y|yes|Yes|YES) ;;
-    *) log "kept it. To delete it, with all apps and data in it: limactl delete -f $OLD_VM"; return 0 ;;
-  esac
+  ask "Delete it, with all apps and data in it? This can't be undone." ||
+    { log "kept it. To delete it, with all apps and data in it: limactl delete -f $OLD_VM"; return 0; }
   if ! tmo 120 limactl delete -f "$OLD_VM" >/dev/null 2>&1 || old_vm >/dev/null; then
     log "couldn't delete it. Try: limactl delete -f $OLD_VM"; return 0
   fi
@@ -720,7 +907,7 @@ cmd_doctor() {
   if ! e="$(find_engine)"; then
     if [[ -n "$ENGINE" ]]; then echo "  MISS native engine  -> DROIDCRATE_ENGINE=$ENGINE isn't a program"; ok=0
     else echo "  --   native backend not installed yet (droidcrate up installs it)"; fi
-  elif [[ -e "$(engine_home "$e")/rootfs.ready" ]]; then echo "  ok   native engine"
+  elif ls "$(engine_home "$e")"/rootfs-[0-9]*.ready 2>/dev/null | holds .; then echo "  ok   native engine"
   else echo "  --   native engine has no Android files yet (droidcrate up downloads them)"; fi
   if old_vm >/dev/null; then echo "  --   the VM of the old box backend is still here (droidcrate up offers to delete it)"; fi
   [[ $ok -eq 1 ]]
@@ -731,8 +918,13 @@ usage() {
 droidcrate $VERSION: run Android apps locally, without the emulator and without a VM
 
   droidcrate up [opts]                start native Android and open its window; installs or updates it first
-                                      (downloads Android once, 694 MB)
+                                      (downloads Android from Google once, 769 MB)
+      --api N                       another version than Android 15, such as --api 24 for Android 7.0. It is a device
+                                    of its own, named api24. All commands below take --api, too
       --headless --instance N --profile phone|tablet|...
+      --accept-license              for scripts: you accept Google's license for Android's files
+  droidcrate versions                 the versions of Android there are, their size, and which are on this Mac
+  droidcrate versions remove N        delete the files of one; its devices keep their data
   droidcrate run app.apk [opts]       run an APK (auto-picks the backend)
       --sim | --native              force a backend (sim: fast; native: real Android, experimental)
       --needs permissions,...       route to native for features that sim can't do
@@ -759,6 +951,7 @@ main() {
   local cmd="${1:-help}"; shift || true
   case "$cmd" in
     up)        cmd_up "$@" ;;
+    versions)  cmd_versions "$@" ;;
     run)       cmd_run "$@" ;;
     serial)    cmd_serial "$@" ;;
     test)      cmd_test "$@" ;;
