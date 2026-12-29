@@ -15,7 +15,7 @@
   <img alt="macOS on Apple Silicon" src="https://img.shields.io/badge/macOS-Apple%20Silicon-111?logo=apple&logoColor=white">
   <img alt="No virtual machine" src="https://img.shields.io/badge/virtual%20machine-none-257de0">
   <img alt="Android 7.0 and 10 to 16" src="https://img.shields.io/badge/Android-7.0%20%7C%2010%20to%2016-3ddc84?logo=android&logoColor=white">
-  <img alt="Version 0.4.1, experimental" src="https://img.shields.io/badge/version-0.4.1%20experimental-e8912d">
+  <img alt="Version 0.4.2, experimental" src="https://img.shields.io/badge/version-0.4.2%20experimental-e8912d">
   <a href="#license"><img alt="License: Apache 2.0, engine free for personal use" src="https://img.shields.io/badge/license-Apache%202.0%20%2B%20personal%20use%20engine-d22128"></a>
 </p>
 
@@ -146,6 +146,7 @@ droidcrate camera on                               # apps see what your Mac's ca
 droidcrate google on                               # Google Play services (microG); `google off` takes them out
 droidcrate network off                             # take it offline; `network on` brings it back
 droidcrate netcheck                                # no internet? shows where it stops
+droidcrate certificates add                        # on a company's network that opens HTTPS: trust its certificate, as your Mac does
 droidcrate logs                                    # Android's and the engine's logs
 droidcrate stop                                    # its data is kept
 droidcrate status
@@ -206,7 +207,7 @@ Each version is a device of its own, here `api33`, with its own data and adb por
 - **Android 12 to 14** run with the newer runtime of Android 15, so the first `up` also downloads that version if it isn't on your Mac. Phones get newer runtimes in the same way, as updates from Google.
 - **`FLAG_SECURE` screens** (bank apps use them) can't be taken as a screenshot up to Android 14. The window shows them on every version.
 - **Android 10** has a bug of its own that newer versions don't have: `am start -W` never returns for an activity that ends at once.
-- **Android 7.0** is as Google left it in 2017, which is what your users with old phones have, too. It doesn't know the certificate authority of Let's Encrypt, so apps can't open sites that use it (wikipedia.org is one), unless they bring that certificate themselves. Its own H.264 encoder crashes; VP8 works.
+- **Android 7.0** is as Google left it in 2017, which is what your users with old phones have, too. It doesn't know the certificate authority of Let's Encrypt, so apps can't open sites that use it (wikipedia.org is one), unless they bring that certificate themselves. `droidcrate certificates add letsencrypt.org` gives it to Android. Its own H.264 encoder crashes; VP8 works.
 
 Android 7.1 to 9, and 17, aren't there yet. What else is missing or broken is [below](#what-still-needs-fixing).
 
@@ -224,7 +225,7 @@ Android 7.1 to 9, and 17, aren't there yet. What else is missing or broken is [b
 **Broken**
 
 - **There is no Bluetooth**, and some pages of Android's Settings crash because of that: "Developer options" on Android 14 and 15, "Accessibility" on 13 to 16, and "Connected devices" on 12 to 14 and 16. Until that is fixed, developer settings can be changed with adb, for example `adb shell setprop debug.layout true`.
-- "Restart" in Android's power menu turns it off, and "Power off" restarts it.
+- On Android 11, "Power off" in the power menu hangs at "Shutting down…"; `droidcrate stop api30` ends it.
 - Settings shows a wrong size for the storage on Android 14 and older.
 - Android 7.0 has no OpenGL ES 1, and no WebGL in WebView.
 
@@ -329,9 +330,23 @@ All of them are for native, except `DROIDCRATE_ANNOTATION` and `DROIDCRATE_STATE
 
 ## On a corporate VPN (GlobalProtect and the like)
 
-Native uses the Mac's own network, and since 0.4.1 macOS itself looks names up for Android, so both follow the VPN. Before, Android asked a DNS server directly, and on GlobalProtect no name could be found. The new way works with every DNS server blocked for Android; it hasn't been tried on GlobalProtect itself yet.
+Native uses the Mac's own network, and since 0.4.1 macOS itself looks names up for Android, so both follow the VPN.
 
-If an app has no internet, run `droidcrate netcheck`. It checks the Mac and Android in turn, also whether the company's network opens HTTPS with a certificate that Android doesn't know, and says what to set:
+If an app has no internet, run `droidcrate netcheck`. It checks the Mac and Android in turn, names the step that fails, and says what to do about it.
+
+**Your company's firewall opens HTTPS.** Many do: they read the traffic and sign it again with a certificate of the company. Your Mac was set up to trust that one, Android wasn't, so its apps refuse every connection. Let Android trust it, too:
+
+```bash
+droidcrate certificates add                 # takes the authority behind your network's HTTPS, if your Mac trusts it
+droidcrate certificates add git.corp:8443   # or the one behind another server
+droidcrate certificates add company-ca.pem  # or one from a file
+droidcrate certificates                     # shows what you have added
+droidcrate certificates remove              # Android trusts its own list only
+```
+
+This goes for all your native Androids, and restarts those that run; their data is kept. Whoever holds the key of such an authority can read what apps send over HTTPS, so only add one that you would trust on your Mac. Apps that accept nothing but their own certificate, as some bank apps do, still refuse the connection.
+
+**Your network only allows certain DNS servers or a proxy:**
 
 ```bash
 DROIDCRATE_DNS=10.0.0.53 droidcrate serial native          # a DNS server your network allows

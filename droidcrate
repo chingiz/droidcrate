@@ -8,7 +8,7 @@
 #   0 ok/exited, 1 app crashed, 2 could not start, 3 ANR, 124 still running at timeout (launch-check pass)
 set -euo pipefail
 
-VERSION="0.4.1"
+VERSION="0.4.2"
 SCRIPT_DIR="$(src="${BASH_SOURCE[0]}"
   while [[ -L "$src" ]]; do   # follow symlinks (brew / install.sh link the CLI into a bin dir)
     dir="$(cd "$(dirname "$src")" && pwd)"; src="$(readlink "$src")"; [[ "$src" == /* ]] || src="$dir/$src"
@@ -18,13 +18,14 @@ SCRIPT_DIR="$(src="${BASH_SOURCE[0]}"
 SIM_BASE_PORT="${DROIDCRATE_SIM_BASE_PORT:-5585}"
 NATIVE_BASE_PORT="${DROIDCRATE_NATIVE_BASE_PORT:-5650}"
 ENGINE="${DROIDCRATE_ENGINE:-}"                       # droidcrate-engine's program, if it isn't where find_engine looks
-ENGINE_VERSION="0.4.1"                               # the engine that `droidcrate up` installs; it has a license of its own
-ENGINE_SHA256="c2cbc49a708d2e316d3fa51fe800d7da7122aca960de4916789eba9116d742f6"
+ENGINE_VERSION="0.4.2"                               # the engine that `droidcrate up` installs; it has a license of its own
+ENGINE_SHA256="399bbb54c23c092729e00e08b54a7afd910bf43b529a711d12bc91f710eeca6d"
 ENGINE_TEAM=""                                       # the Apple team that has to have signed it; no version has an Apple signature yet
 ENGINE_REPO="https://github.com/chingiz/droidcrate-engine"
 ENGINE_URL="$ENGINE_REPO/releases/download/v$ENGINE_VERSION/droidcrate-engine-$ENGINE_VERSION-arm64.tar.gz"
 ANNOTATION="${DROIDCRATE_ANNOTATION:-}"               # e.g. com.example.testing.NeedsFullAndroid
 STATE_DIR="${DROIDCRATE_STATE:-$HOME/.droidcrate}"
+CERTIFICATES="$STATE_DIR/certificates"                # those that Android trusts besides its own; named like Android's, HASH.0
 BOOT_TIMEOUT="${DROIDCRATE_BOOT_TIMEOUT:-120}"
 OLD_VM="${DROIDCRATE_VM:-droidcrate}"                 # the Lima VM that 0.1 made for its box backend
 SHOW_SECURE="${DROIDCRATE_SHOW_SECURE:-1}"            # 1: show FLAG_SECURE screens in the window and screenshots
@@ -399,6 +400,9 @@ native_start() {   # native_start <instance> <profile> [fresh]
   dir="$(native_dir "$inst")"; serial="$(native_serial "$inst")"; root="$(engine_home "$ENGINE")/rootfs-$api"
   read -r w h dpi <<<"$(profile_display "$profile")"
   while IFS= read -r a; do args+=(--set "$a"); net="$net$a,"; done < <(native_net_args)
+  if has_certificates; then
+    args+=(--certificates "$CERTIFICATES"); net="${net}certificates=$(cat "$CERTIFICATES"/*.[0-9] | shasum | cut -c1-12),"
+  fi
   if [[ -e "$dir.google" ]]; then
     only_with google "$inst" "$api" "Google Play services (droidcrate google off --instance $inst) work"
     native_running "$inst" || google_setup "$api"
@@ -735,8 +739,74 @@ cmd_camera() {   # droidcrate camera [on|off] [--instance N]: the Mac's camera f
   "$ENGINE" camera "$(native_dir "$inst")" ${want:+"$want"}
 }
 
+restart_if_changed() {   # restart_if_changed <instance>: a running one starts again if it was started with other settings
+  local inst="$1" window="" profile
+  native_running "$inst" || return 0
+  window_open "$inst" && window=1
+  profile="$(cat "$(native_dir "$inst").profile" 2>/dev/null || echo phone)"
+  native_start "$inst" "$profile" >/dev/null || exit 2
+  [[ -z "$window" ]] || window_open "$inst" || native_window "$inst" "droidcrate $inst"
+}
+
+has_certificates() { ls "$CERTIFICATES"/*.[0-9] >/dev/null 2>&1; }
+
+certificate_of() {   # certificate_of <host[:port]> <empty folder>: the authority behind its HTTPS, if this Mac trusts it
+  local host="${1%%:*}" port=443 dir="$2" args=() i
+  [[ "$1" != *:* ]] || port="${1##*:}"
+  tmo 20 /usr/bin/openssl s_client -connect "$host:$port" -servername "$host" -showcerts </dev/null 2>/dev/null \
+    | awk -v dir="$dir" '/BEGIN CERTIFICATE/ { f = dir "/" ++n ".pem" } f { print > f } /END CERTIFICATE/ { close(f); f = "" }' || true
+  for ((i = 1; ; i++)); do [[ -s "$dir/$i.pem" ]] || break; args+=(-c "$dir/$i.pem"); done
+  [[ ${#args[@]} -gt 0 ]] || die "no HTTPS from $1"
+  # macOS prints the whole chain that it has checked. The last one is the authority, which servers often don't send.
+  tmo 30 security verify-cert "${args[@]}" -p ssl -n "$host" -P >"$dir/chain" 2>/dev/null \
+    || die "this Mac doesn't trust the certificate of $1 either, so Android won't get it. With the authority's own certificate in a file: droidcrate certificates add FILE"
+  [[ "$(grep -a -c 'BEGIN CERTIFICATE' "$dir/chain")" -gt 1 ]] || die "$1 has a certificate that no authority has signed; Android can't be given such a one"
+  LC_ALL=C awk '/BEGIN CERTIFICATE/ { s = "" } /BEGIN CERTIFICATE/, /END CERTIFICATE/ { s = s $0 "\n" } END { printf "%s", s }' "$dir/chain" \
+    | /usr/bin/openssl x509
+}
+
+certificate_name() {   # certificate_name <file>: whose it is
+  /usr/bin/openssl x509 -in "$1" -noout -subject -nameopt sep_comma_plus,utf8 2>/dev/null | sed 's/^subject= *//'
+}
+
+cmd_certificates() {   # droidcrate certificates [add [HOST|FILE]|remove]: authorities that Android trusts besides its own
+  local what="${1:-}" from="${2:-}" probe="connectivitycheck.gstatic.com" f d hash n
+  [[ $# -le 2 && ( "$what" == add || $# -le 1 ) ]] || die "usage: droidcrate certificates [add [HOST|FILE]|remove]"
+  case "$what" in
+    "")
+      has_certificates || { echo "Android trusts its own list only"; return; }
+      for f in "$CERTIFICATES"/*.[0-9]; do
+        echo "$(certificate_name "$f")"
+        echo "  until $(/usr/bin/openssl x509 -in "$f" -noout -enddate | sed 's/.*=//'), SHA-256 $(/usr/bin/openssl x509 -in "$f" -noout -fingerprint -sha256 | sed 's/.*=//')"
+      done
+      return ;;
+    add)
+      need_engine
+      [[ "$(cat "$(engine_home "$ENGINE")/VERSION" 2>/dev/null)" == "$ENGINE_VERSION" ]] || die "this needs engine $ENGINE_VERSION: run 'droidcrate up' first"
+      d="$(mktemp -d)"
+      if [[ -f "$from" ]]; then
+        /usr/bin/openssl x509 -in "$from" -out "$d/new" 2>/dev/null || /usr/bin/openssl x509 -inform der -in "$from" -out "$d/new" 2>/dev/null || die "$from isn't a certificate"
+        /usr/bin/openssl x509 -in "$d/new" -noout -text 2>/dev/null | holds "CA:TRUE" || die "that is the certificate of a server, not of an authority (CA)"
+      else
+        certificate_of "${from:-$probe}" "$d" >"$d/new" || exit 2
+        [[ -n "$from" || "$(certificate_name "$d/new")" != *"Google Trust Services"* ]] \
+          || { rm -r "$d"; log "your network doesn't open HTTPS: $probe has Google's own certificate, so there is nothing to add"; return; }
+      fi
+      hash="$(/usr/bin/openssl x509 -in "$d/new" -noout -subject_hash_old)"
+      mkdir -p "$CERTIFICATES"
+      for ((n = 0; n < 9; n++)); do [[ -e "$CERTIFICATES/$hash.$n" ]] && ! cmp -s "$d/new" "$CERTIFICATES/$hash.$n" || break; done
+      cp "$d/new" "$CERTIFICATES/$hash.$n"; rm -r "$d"
+      log "Android trusts '$(certificate_name "$CERTIFICATES/$hash.$n")' now. Whoever has its key can read what apps send over HTTPS: a company's firewall does that. Undo: droidcrate certificates remove" ;;
+    remove)
+      ! has_certificates || rm "$CERTIFICATES"/*.[0-9]
+      log "Android trusts its own list only" ;;
+    *) die "usage: droidcrate certificates [add [HOST|FILE]|remove]" ;;
+  esac
+  for f in "$STATE_DIR"/native/*/; do [[ ! -d "$f" ]] || restart_if_changed "$(basename "$f")"; done
+}
+
 cmd_google() {   # droidcrate google [on|off] [--instance N]: Google Play services (microG) in a native instance
-  local want="" inst backend flags_n dir window="" profile api
+  local want="" inst backend flags_n dir api
   case "${1:-}" in on|off) want="$1"; shift ;; esac
   leading_flags native "$@"; shift "$flags_n"
   [[ $# -eq 0 ]] || die "usage: droidcrate google [on|off] [--instance N]"
@@ -750,18 +820,23 @@ cmd_google() {   # droidcrate google [on|off] [--instance N]: Google Play servic
     google_setup "$api"
     mkdir -p "$STATE_DIR/native"; : >"$dir.google"
   else rm -f "$dir.google"; fi
-  if native_running "$inst"; then
-    window_open "$inst" && window=1
-    profile="$(cat "$dir.profile" 2>/dev/null || echo phone)"
-    native_start "$inst" "$profile" >/dev/null || exit 2   # restarts it if the setting is another now
-    [[ -z "$window" ]] || window_open "$inst" || native_window "$inst" "droidcrate $inst"
-  fi
+  restart_if_changed "$inst"
   log "Google Play services are $want for '$inst'$([[ "$want" == off ]] || echo " (microG, the open replacement; it introduces this Android to Google, as every phone does)")"
 }
 
+why_not_connected() {   # why_not_connected <serial> <host> [-4|-6]: Android's reason; nothing if it gets a connection to port 443
+  local answer
+  answer="$(tmo 12 adb -s "$1" shell "nc ${3:-} -w 5 $2 443 </dev/null 2>&1 >/dev/null; echo exit \$?" 2>/dev/null | tr -d '\r' || true)"
+  case "$answer" in
+    *"exit 0"|"") ;;   # "": it is connected and nobody hangs up
+    exit*) echo "refused, or no answer in 5 s" ;;   # Android 7's says no more
+    *) head -1 <<<"${answer#nc: }" ;;
+  esac
+}
+
 cmd_netcheck() {   # droidcrate netcheck [--instance N]: find the hop where Android's internet stops
-  local inst backend flags_n probe="connectivitycheck.gstatic.com" code dns line proxy issuer="" names="" problems=0
-  local url="https://$probe/generate_204" serial
+  local inst backend flags_n probe="connectivitycheck.gstatic.com" code dns line proxy issuer="" names="" mac="" problems=0
+  local url="https://$probe/generate_204" serial blocked=""
   leading_flags native "$@"
   [[ "$backend" != sim ]] || die "droidsim uses the Mac's network directly; there is nothing to check"
   pass() { echo "  ok    $*"; }
@@ -770,11 +845,19 @@ cmd_netcheck() {   # droidcrate netcheck [--instance N]: find the hop where Andr
 
   echo "droidcrate netcheck (native '$inst')"
   echo "Mac"
-  code="$(curl -sS -m 8 -o /dev/null -w '%{http_code}' "$url" 2>/dev/null || true)"
-  [[ "$code" == 204 ]] && pass "HTTPS to $probe" || fail "HTTPS to $probe from the Mac (got ${code:-no answer}): fix the Mac's own connection first"
+  # The last line has the numbers; if it fails, curl's reason is before it.
+  line="$(curl -sS -m 20 -o /dev/null -w '\n%{http_code} %{time_namelookup} %{time_total}' "$url" 2>&1 || true)"
+  code="${line##*$'\n'}"; line="$(tr '\n' ' ' <<<"${line%$'\n'*}")"
+  if [[ "$code" == 204\ * ]]; then
+    pass "HTTPS to $probe ($(awk '{ printf "%.1f s, %.1f of them to find the name", $3, $2 }' <<<"$code"))"
+  else
+    mac=1
+    fail "HTTPS to $probe from the Mac: ${line:-got ${code%% *}}"
+  fi
   # Some companies' networks open HTTPS with a certificate of their own, which Macs of the company know and Android doesn't.
   issuer="$(curl -sv -m 8 -o /dev/null "$url" 2>&1 | sed -n 's/^\* *issuer: //p' || true)"
   if [[ -z "$issuer" || "$issuer" == *"Google Trust Services"* ]]; then issuer=""
+  elif has_certificates; then info "your network opens HTTPS with a certificate of its own; you have given Android some (droidcrate certificates)"
   else fail "your network opens HTTPS: the certificate of $probe is from \"$issuer\", not from Google"; fi
   line="$(route -n get default 2>/dev/null | awk '/interface:/ { print $2 }' || true)"
   [[ "$line" == utun* || "$line" == gpd* ]] && info "default route goes through $line (a VPN)" || info "default route goes through ${line:-?}"
@@ -801,13 +884,21 @@ cmd_netcheck() {   # droidcrate netcheck [--instance N]: find the hop where Andr
   dns="$(adb -s "$serial" shell dumpsys connectivity 2>/dev/null | grep -m1 -oE 'DnsAddresses: \[[^]]*\]' | tr -d '/' || true)"
   info "${dns:-DnsAddresses: unknown}"
   [[ "$dns" != *10.0.2.3* || "$line" != "$ENGINE_VERSION" ]] || info "10.0.2.3 is the engine's: it asks macOS, which knows the VPN's rules"
-  line="$(adb -s "$serial" shell "ping -c 1 -W 3 $probe 2>&1 | head -1" 2>/dev/null | tr -d '\r' || true)"
+  line="$(tmo 40 adb -s "$serial" shell "ping -c 1 -W 3 $probe 2>&1 | head -1" 2>/dev/null | tr -d '\r' || true)"
   if [[ "$line" == PING* ]]; then
     names=1
     pass "DNS lookup of $probe"
-    line="$(adb -s "$serial" shell "nc -w 5 $probe 443 </dev/null >/dev/null 2>&1; echo \$?" 2>/dev/null | tr -d '\r' || true)"
-    [[ "$line" == 0 ]] && pass "connection to $probe" || fail "Android can't connect to $probe"
-  else fail "Android can't resolve $probe ($line)"; fi
+    line="$(why_not_connected "$serial" "$probe")"
+    if [[ -z "$line" ]]; then pass "connection to $probe"
+    else
+      fail "Android can't connect to $probe: $line"
+      if [[ -z "$(why_not_connected "$serial" "$probe" -4)" ]]; then
+        blocked=ipv6; info "over IPv4 alone it can"
+      elif /usr/bin/nc -4 -z -G 5 "$probe" 443 >/dev/null 2>&1; then
+        blocked=engine; info "the Mac's own nc can"
+      fi
+    fi
+  else fail "Android can't resolve $probe (${line:-no answer in 40 s})"; fi
   line="$(adb -s "$serial" shell dumpsys connectivity 2>/dev/null | grep -m1 'NetworkAgentInfo{.*network{' || true)"
   [[ "$line" =~ [\&\ ]VALIDATED[\&\ ] ]] && pass "Android's own internet check (network VALIDATED)" \
     || fail "Android's own internet check has not passed (network not VALIDATED)"
@@ -820,13 +911,26 @@ cmd_netcheck() {   # droidcrate netcheck [--instance N]: find the hop where Andr
 
   if [[ $problems -gt 0 ]]; then
     echo
-    if [[ -z "$names" ]]; then
+    if [[ -n "$mac" ]]; then
+      echo "The Mac itself didn't get there, and Android uses the Mac's network. A browser may still work, because it can"
+      echo "look names up by itself or have a proxy of its own. See if this is the same while droidcrate is stopped:"
+      echo "  curl -v -m 20 $url"
+    elif [[ -z "$names" ]]; then
       echo "Android can't resolve names. If you know a DNS server that your network allows, try that one:"
       echo "  DROIDCRATE_DNS=<ip> droidcrate serial native        (Android restarts with the new setting)"
     fi
-    if [[ -n "$issuer" ]]; then
-      echo "Android doesn't know your network's certificate, so apps refuse the connection. You can add it in Android's"
-      echo "Settings (Security, Encryption & credentials), but an app only accepts it if its developer allows that."
+    case "$blocked" in
+      ipv6)
+        echo "Your network offers IPv6, but connections over it don't get through. Browsers try IPv4 at the same time, many"
+        echo "apps don't. Switching IPv6 off for the Mac's network (System Settings, Network, Details, TCP/IP) avoids it." ;;
+      engine)
+        echo "The Mac's own programs get out and Android doesn't. Perhaps a security program on this Mac lets only some"
+        echo "programs out: look there for a blocked \"droidcrate-engine\", or ask your company's IT." ;;
+    esac
+    if [[ -n "$issuer" ]] && ! has_certificates; then
+      echo "Android doesn't know your network's certificate, so apps refuse the connection. Let it trust that one, as your"
+      echo "Mac does (Android restarts, its data is kept):"
+      echo "  droidcrate certificates add"
     fi
     echo "If your network only lets traffic out through a proxy, give Android the proxy:"
     echo "  DROIDCRATE_PROXY=host:port droidcrate serial native   (or DROIDCRATE_PROXY_PAC=<url>)"
@@ -1022,6 +1126,8 @@ droidcrate $VERSION: run Android apps locally, without the emulator and without 
   droidcrate google on|off [--instance N]   Google Play services (microG) in a native instance; "on" downloads
                                       them once (113 MB) and restarts Android, which keeps its data
   droidcrate netcheck [--instance N]  check native Android's internet hop by hop
+  droidcrate certificates [add [HOST|FILE]|remove]  for networks that open HTTPS: native also trusts the authority
+                                      behind HOST's certificate, if your Mac does (default: the one of your network)
   droidcrate window [--instance N]    open a window on a running native instance
   droidcrate logs [instance] [--sim]  Android's and the engine's logs
   droidcrate stop [instance] [--sim|--native]  stop one instance (without a flag: on both backends)
@@ -1044,6 +1150,7 @@ main() {
     network)   cmd_network "$@" ;;
     camera)    cmd_camera "$@" ;;
     google)    cmd_google "$@" ;;
+    certificates) cmd_certificates "$@" ;;
     netcheck)  cmd_netcheck "$@" ;;
     window)    cmd_window "$@" ;;
     logs)      cmd_logs "$@" ;;
