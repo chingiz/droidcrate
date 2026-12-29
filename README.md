@@ -15,7 +15,7 @@
   <img alt="macOS on Apple Silicon" src="https://img.shields.io/badge/macOS-Apple%20Silicon-111?logo=apple&logoColor=white">
   <img alt="No virtual machine" src="https://img.shields.io/badge/virtual%20machine-none-257de0">
   <img alt="Android 7.0 and 10 to 16" src="https://img.shields.io/badge/Android-7.0%20%7C%2010%20to%2016-3ddc84?logo=android&logoColor=white">
-  <img alt="Version 0.4.2, experimental" src="https://img.shields.io/badge/version-0.4.2%20experimental-e8912d">
+  <img alt="Version 0.4.3, experimental" src="https://img.shields.io/badge/version-0.4.3%20experimental-e8912d">
   <a href="#license"><img alt="License: Apache 2.0, engine free for personal use" src="https://img.shields.io/badge/license-Apache%202.0%20%2B%20personal%20use%20engine-d22128"></a>
 </p>
 
@@ -217,7 +217,7 @@ Android 7.1 to 9, and 17, aren't there yet. What else is missing or broken is [b
 - It renders in software. An app that checks its own code in memory can notice that the engine changed it.
 - Shared storage (`/sdcard`) works with `adb push`, the file picker and the gallery. Every app can see and change all files there, which a phone wouldn't allow.
 - Instances live in `~/.droidcrate/native/`, each with its data and the window's size and place, and about 400 MB of prepared code in `~/Library/Caches/droidcrate-engine` (twice that with Google Play services).
-- The engine isn't signed by Apple yet. `droidcrate up` checks the download's checksum instead. If you download the engine with a browser, macOS warns about it, and Macs managed by a company may refuse to run it.
+- Since 0.4.3 the engine is signed by its author and checked by Apple (notarized), so macOS opens it without a warning. `droidcrate up` checks the signature and the download's checksum.
 - To build the engine yourself, clone [droidcrate-engine](https://github.com/chingiz/droidcrate-engine) next to your clone of droidcrate; `droidcrate up` then builds and uses that one.
 
 ## What still needs fixing
@@ -235,7 +235,6 @@ Android 7.1 to 9, and 17, aren't there yet. What else is missing or broken is [b
 - Debugging native code: `lldb` can't attach. Java and Kotlin debugging works.
 - Phones with 16 KB pages: native always has 4 KB pages, `--sim` has 16.
 - Drawing with the Mac's graphics chip. The CPU does it for now, which is slow for games.
-- Apple's signature for the engine ([more](#more-about-native)).
 
 **Not tried yet**
 
@@ -401,7 +400,7 @@ What it doesn't do:
 
 - Focus, zoom, flash and exposure don't change anything.
 - A phone that is held upright sees the middle of the Mac's wide picture. Both cameras show the same one.
-- macOS may ask for the camera again after an update, because the engine isn't signed by Apple yet.
+- macOS may ask for the camera once more after the update to 0.4.3, because the engine is signed since then.
 - Bank apps often refuse rooted or debuggable devices and check Play Integrity. Native passes neither, camera or not.
 
 ## Known limits

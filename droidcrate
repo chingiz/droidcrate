@@ -8,7 +8,7 @@
 #   0 ok/exited, 1 app crashed, 2 could not start, 3 ANR, 124 still running at timeout (launch-check pass)
 set -euo pipefail
 
-VERSION="0.4.2"
+VERSION="0.4.3"
 SCRIPT_DIR="$(src="${BASH_SOURCE[0]}"
   while [[ -L "$src" ]]; do   # follow symlinks (brew / install.sh link the CLI into a bin dir)
     dir="$(cd "$(dirname "$src")" && pwd)"; src="$(readlink "$src")"; [[ "$src" == /* ]] || src="$dir/$src"
@@ -18,9 +18,9 @@ SCRIPT_DIR="$(src="${BASH_SOURCE[0]}"
 SIM_BASE_PORT="${DROIDCRATE_SIM_BASE_PORT:-5585}"
 NATIVE_BASE_PORT="${DROIDCRATE_NATIVE_BASE_PORT:-5650}"
 ENGINE="${DROIDCRATE_ENGINE:-}"                       # droidcrate-engine's program, if it isn't where find_engine looks
-ENGINE_VERSION="0.4.2"                               # the engine that `droidcrate up` installs; it has a license of its own
-ENGINE_SHA256="399bbb54c23c092729e00e08b54a7afd910bf43b529a711d12bc91f710eeca6d"
-ENGINE_TEAM=""                                       # the Apple team that has to have signed it; no version has an Apple signature yet
+ENGINE_VERSION="0.4.3"                               # the engine that `droidcrate up` installs; it has a license of its own
+ENGINE_SHA256="1b13f02c0e39ade54d4d805276700bd7a815cb66bf5c1928d1f321036c065805"
+ENGINE_TEAM="XM463C4298"                             # the Apple team that has to have signed it (since 0.4.3)
 ENGINE_REPO="https://github.com/chingiz/droidcrate-engine"
 ENGINE_URL="$ENGINE_REPO/releases/download/v$ENGINE_VERSION/droidcrate-engine-$ENGINE_VERSION-arm64.tar.gz"
 ANNOTATION="${DROIDCRATE_ANNOTATION:-}"               # e.g. com.example.testing.NeedsFullAndroid
