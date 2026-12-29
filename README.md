@@ -7,15 +7,15 @@
 
 <p align="center">
   <b>Real Android on Apple Silicon. No VM, no emulator.</b><br>
-  Android 15, or Android 7, runs as ordinary macOS processes, on about a quarter of the Android Emulator's RAM.<br>
+  Android 10 to 16, or Android 7, runs as ordinary macOS processes, on about a quarter of the Android Emulator's RAM.<br>
   One command runs your APK or your tests.
 </p>
 
 <p align="center">
   <img alt="macOS on Apple Silicon" src="https://img.shields.io/badge/macOS-Apple%20Silicon-111?logo=apple&logoColor=white">
   <img alt="No virtual machine" src="https://img.shields.io/badge/virtual%20machine-none-257de0">
-  <img alt="Android 7.0 and 15" src="https://img.shields.io/badge/Android-7.0%20%7C%2015-3ddc84?logo=android&logoColor=white">
-  <img alt="Version 0.3.1, experimental" src="https://img.shields.io/badge/version-0.3.1%20experimental-e8912d">
+  <img alt="Android 7.0 and 10 to 16" src="https://img.shields.io/badge/Android-7.0%20%7C%2010%20to%2016-3ddc84?logo=android&logoColor=white">
+  <img alt="Version 0.4.0, experimental" src="https://img.shields.io/badge/version-0.4.0%20experimental-e8912d">
   <a href="#license"><img alt="License: Apache 2.0, engine free for personal use" src="https://img.shields.io/badge/license-Apache%202.0%20%2B%20personal%20use%20engine-d22128"></a>
 </p>
 
@@ -32,7 +32,7 @@ droidcrate run app.apk --native    # installs and opens your app
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/benchmark-dark.svg">
-    <img alt="droidcrate vs the Android Emulator. RAM used on the Mac when idle: native 1.7 GB, sim 0.31 GB, emulator 7.1 GB. CPU to run a 15-test suite: native 32, sim 8, emulator 190 core-seconds. Time until adb works: native 5.5 s, sim 0.6 s, emulator 2.8 s from a snapshot or 14.0 s cold. Features that work, of the 15 tested: native 15 with Google Play services switched on and 14 without, sim 3, emulator 15." src="docs/benchmark-light.svg" width="920">
+    <img alt="droidcrate vs the Android Emulator. RAM used on the Mac when idle: native 1.9 GB, sim 0.31 GB, emulator 7.1 GB. CPU to run a 15-test suite: native 34, sim 8, emulator 190 core-seconds. Time until adb works: native 2.5 s, sim 0.6 s, emulator 2.8 s from a snapshot or 14.0 s cold. Features that work, of the 15 tested: native 15 with Google Play services switched on and 14 without, sim 3, emulator 15." src="docs/benchmark-light.svg" width="920">
   </picture>
 </p>
 
@@ -43,10 +43,10 @@ The Android Emulator boots a virtual machine. On a 16 GB Mac it takes about 7 GB
 An Apple Silicon Mac has the same kind of CPU as an Android phone, so no VM is needed to run Android's code. droidcrate's **native** backend leaves it out:
 
 - **Real Android.** The real `system_server`, permission dialogs, deep links, WebView, multi-process apps and a camera. It passes 14 of the [15 probes below](#what-each-backend-can-do), and all 15 with Google Play services switched on.
-- **Light.** 1.7 GB of RAM when idle, against 7.1 GB for the emulator, and about a sixth of its CPU for the same test suite.
-- **Quick.** adb answers after 5.5 seconds, and apps install in less than 0.1 seconds. The emulator needs 14 seconds from cold, or 2.8 from a snapshot.
+- **Light.** 1.9 GB of RAM when idle, against 7.1 GB for the emulator, and less than a fifth of its CPU for the same test suite.
+- **Quick.** adb answers after 2.5 seconds, and apps install in less than 0.1 seconds. The emulator needs 14 seconds from cold, or 2.8 from a snapshot.
 - **Google Play services, if you want them.** `droidcrate google on` adds [microG](https://microg.org), the open replacement: push messages, maps, location and Google sign-in ([see below](#google-play-services)).
-- **Another version, if you need it.** `--api 24` gives you Android 7.0 next to Android 15, each with its own data ([see below](#android-versions)).
+- **The version you need.** Android 15 comes by itself; `--api N` adds 10, 11, 12, 12L, 13, 14, 16 or 7.0 next to it, each with its own data ([see below](#android-versions)).
 - **Works with your tools.** It is an adb device called "droidcrate native", so Android Studio, Gradle and instrumented tests see it like any other.
 
 It is **experimental**: rendering is in software, and so far it has only been tested on one Mac.
@@ -63,9 +63,9 @@ Native is real Android. **Sim** is [droidsim](https://developer.android.com/tool
 | | **native** (experimental) | **sim**: droidsim |
 |---|---|---|
 | What it is | Full Android as macOS processes (real `system_server`) | Real framework on the host's ART, fake system services, one process |
-| Android | 15 (API 35) or 7.0 (API 24) | 17 (API 37) |
-| Ready in | ~6 s | ~0.6 s |
-| Memory on the Mac | ~1.7–2.0 GB | ~0.3–0.4 GB |
+| Android | 15 (API 35), or 7.0, 10 to 14, 16 | 17 (API 37) |
+| Ready in | ~3 s | ~0.6 s |
+| Memory on the Mac | ~1.9–2.1 GB | ~0.3–0.4 GB |
 | Permission dialogs, `pm revoke` | ✅ | – |
 | Deep links, cross-app UI Automator, lifecycle | ✅ | – |
 | WebView, `android:process`, tablet sizes | ✅ | – |
@@ -106,7 +106,7 @@ Then start native:
 droidcrate up
 ```
 
-The first time, this downloads the engine (24 MB) and Android 15 (769 MB from Google), and prepares them, which takes about 10 seconds. Android comes under the [license of the Android SDK](https://developer.android.com/studio/terms): `droidcrate up` asks whether you accept it, unless you did so in Android Studio (in scripts: `--accept-license`). An interrupted download continues when you run it again. Afterwards it takes 2.7 GB on disk.
+The first time, this downloads the engine (40 MB) and Android 15 (769 MB from Google), and prepares them, which takes about 10 seconds. Android comes under the [license of the Android SDK](https://developer.android.com/studio/terms): `droidcrate up` asks whether you accept it, unless you did so in Android Studio (in scripts: `--accept-license`). An interrupted download continues when you run it again. Afterwards it takes 2.7 GB on disk.
 
 Then Android starts and its window opens. From then on, `droidcrate up` is the way to start it: that takes a few seconds. Closing the window leaves Android running, until `droidcrate stop`.
 
@@ -180,31 +180,35 @@ The manifest check uses `aapt2` from the Android SDK's build-tools, if it's inst
 Native runs Android 15 unless you ask for another version:
 
 ```bash
-droidcrate up --api 24                 # starts Android 7.0 in a window of its own
-droidcrate run app.apk --api 24        # runs your app on it
-droidcrate test --only native --api 24 --annotation com.yourapp.testing.NeedsFullAndroid
+droidcrate up --api 33                 # starts Android 13 in a window of its own
+droidcrate run app.apk --api 33        # runs your app on it
+droidcrate test --only native --api 33 --annotation com.yourapp.testing.NeedsFullAndroid
 droidcrate versions                    # what there is, its size, and what is on this Mac
-droidcrate versions remove 24          # deletes that version's files, after a yes
+droidcrate versions remove 33          # deletes that version's files, after a yes
 ```
 
-Each version is a device of its own, here `api24`, with its own data and adb port. They can run at the same time. The first `up --api 24` downloads Android 7.0 from Google (306 MB; 1 GB on disk). A device can't change its version later, but you can have several devices of one version: `--api 24 --instance NAME`.
+Each version is a device of its own, here `api33`, with its own data and adb port. They can run at the same time. A version is downloaded from Google when you first ask for it. A device can't change its version later, but you can have several devices of one version: `--api 33 --instance NAME`.
 
-| | Android 15 (API 35) | Android 7.0 (API 24) |
-|---|:-:|:-:|
-| Apps, window, adb, internet, `/sdcard`, sound | ✅ | ✅ |
-| Permissions, deep links, location, rotation, going offline | ✅ | ✅ |
-| Camera | ✅ | not yet |
-| Google Play services (microG) | ✅ | not yet |
-| Recording H.264 video | ✅ | ❌ Android 7's own encoder crashes; VP8 works |
-| Screenshots of `FLAG_SECURE` screens | ✅ | ❌ only the window shows them |
-| [Probes](#what-each-backend-can-do) passed, of 15 | 14, and 15 with Play services | 13 |
+| Android | 7.0 | 10, 11 | 12, 12L | 13, 14 | 15 | 16 |
+|---|:-:|:-:|:-:|:-:|:-:|:-:|
+| `--api` | 24 | 29, 30 | 31, 32 | 33, 34 | 35, or nothing | 36 |
+| Download, in MB | 306 | 498, 548 | 635, 643 | 672, 705 | 769 | 811 |
+| On disk, in GB | 1.0 | 1.2, 1.5 | 1.6 | 1.7, 2.0 | 2.0 | 2.2 |
+| Apps, window, adb, internet, `/sdcard`, sound | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| Permissions, deep links, location, rotation, going offline | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| Camera | not yet | not yet | not yet | ✅ | ✅ | ✅ |
+| Google Play services (microG) | not yet | not yet | not yet | not yet | ✅ | not yet |
+| Recording H.264 video | ❌ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| Screenshots of `FLAG_SECURE` screens | ❌ | ❌ | ❌ | ❌ | ✅ | ✅ |
+| Version of WebView | 52 | 74, 83 | 91, 95 | 101, 113 | 124 | 133 |
+| [Probes](#what-each-backend-can-do) passed, of 15 | 13 | 13 | 13 | 14 | 14, or 15 with Play services | 14 |
 
-Android 7.0 is as Google left it in 2017, which is what your users with old phones have, too:
+- **Android 12 to 14** run with the newer runtime of Android 15, so the first `up` also downloads that version if it isn't on your Mac. Phones get newer runtimes in the same way, as updates from Google.
+- **`FLAG_SECURE` screens** (bank apps use them) can't be taken as a screenshot up to Android 14. The window shows them on every version.
+- **Android 10** has a bug of its own that newer versions don't have: `am start -W` never returns for an activity that ends at once.
+- **Android 7.0** is as Google left it in 2017, which is what your users with old phones have, too. It doesn't know the certificate authority of Let's Encrypt, so apps can't open sites that use it (wikipedia.org is one), unless they bring that certificate themselves. Its own H.264 encoder crashes; VP8 works.
 
-- It doesn't know the certificate authority of Let's Encrypt. Apps can't open sites that use it (wikipedia.org is one), unless they bring that certificate themselves.
-- Its WebView is version 52, and nothing here updates it. Web pages made for today's browsers may not work in it.
-
-More versions are planned.
+Android 7.1 to 9, and 17, aren't there yet. What else is missing or broken is [below](#what-still-needs-fixing).
 
 ## More about native
 
@@ -214,6 +218,40 @@ More versions are planned.
 - Instances live in `~/.droidcrate/native/`, each with its data and the window's size and place, and about 400 MB of prepared code in `~/Library/Caches/droidcrate-engine` (twice that with Google Play services).
 - The engine isn't signed by Apple yet. `droidcrate up` checks the download's checksum instead. If you download the engine with a browser, macOS warns about it, and Macs managed by a company may refuse to run it.
 - To build the engine yourself, clone [droidcrate-engine](https://github.com/chingiz/droidcrate-engine) next to your clone of droidcrate; `droidcrate up` then builds and uses that one.
+
+## What still needs fixing
+
+**Broken**
+
+- **There is no Bluetooth**, and some pages of Android's Settings crash because of that: "Developer options" on Android 14 and 15, "Accessibility" on 13 to 16, and "Connected devices" on 12 to 14 and 16. Until that is fixed, developer settings can be changed with adb, for example `adb shell setprop debug.layout true`.
+- Settings shows a wrong size for the storage on Android 14 and older.
+- Android 7.0 has no OpenGL ES 1, and no WebGL in WebView.
+
+**Missing**
+
+- The camera on Android 7.0 to 12L, and Google Play services on every version but 15.
+- Debugging native code: `lldb` can't attach. Java and Kotlin debugging works.
+- Phones with 16 KB pages: native always has 4 KB pages, `--sim` has 16.
+- Drawing with the Mac's graphics chip. The CPU does it for now, which is slow for games.
+- Apple's signature for the engine ([more](#more-about-native)).
+
+**Not tried yet**
+
+- A sign-in with a Google account, a corporate VPN, real bank apps, and other Macs than an M5 MacBook Air.
+
+The engine's own list goes into more detail: [known gaps](https://github.com/chingiz/droidcrate-engine#known-gaps). If you find something else, please open an [issue](https://github.com/chingiz/droidcrate/issues).
+
+## Is your app ready for 16 KB pages?
+
+Newer phones can have memory pages of 16 KB instead of 4, and Google Play [asks for support](https://developer.android.com/guide/practices/page-sizes) from apps that target Android 15 or newer. Only native libraries (`.so` files) can have a problem with it. `droidcrate run` looks at those in your APK and tells you which ones aren't ready:
+
+```
+droidcrate: this app isn't ready for phones with 16 KB pages, and Google Play asks for that if it targets Android 15 or newer:
+droidcrate:   built for 4 KB: libfoo.so (take a newer version of the library, or build it with NDK r28 or newer)
+droidcrate:   native has 4 KB pages, so it runs here; sim has 16 KB. More: https://developer.android.com/guide/practices/page-sizes
+```
+
+It is only a hint: the app starts all the same, and the exit code doesn't change. The check sees how a library was built and packed, but not whether its code expects pages of 4 KB. To try that, run the app with `--sim`, which has 16 KB pages.
 
 ## Split your instrumented tests
 
@@ -229,21 +267,21 @@ Tests without the annotation run on sim, and annotated ones on native. This uses
 
 ## Benchmarks
 
-Measured on an M5 MacBook Air (10 cores, 16 GB, macOS 27) against the Android Emulator 37.3 running an API 37 Google Play image. Native (0.3.0) and sim were measured on 2026-12-26, the emulator on 2026-12-15 and 16.
+Measured on an M5 MacBook Air (10 cores, 16 GB, macOS 27) against the Android Emulator 37.3 running an API 37 Google Play image. Native (Android 15, version 0.4.0) was measured on 2026-12-29, sim on 2026-12-26, the emulator on 2026-12-15 and 16.
 The full write-up is in [bench/RESULTS.md](bench/RESULTS.md), and the raw numbers are in [`bench/results/`](bench/results).
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/latency-dark.svg">
-  <img alt="Day-to-day latency, median seconds. adb install: native 0.08, sim 0.26, emulator 0.43. Cold app start: native 0.44, sim 0.54, emulator 0.87. One-test round trip: native 0.48, sim 0.48, emulator 0.58." src="docs/latency-light.svg" width="920">
+  <img alt="Day-to-day latency, median seconds. adb install: native 0.07, sim 0.26, emulator 0.43. Cold app start: native 0.46, sim 0.54, emulator 0.87. One-test round trip: native 0.48, sim 0.48, emulator 0.58." src="docs/latency-light.svg" width="920">
 </picture>
 
 | | native (experimental) | sim | emulator |
 |---|---|---|---|
-| RAM on the Mac, idle and during tests | 1.7–2.1 GB ([how it's counted](bench/RESULTS.md#memory-of-native)) | **0.3–0.4 GB** | 7.1–7.5 GB |
-| CPU idle (% of one core) | 1.7 % | **1.1 %** | 13.9 % |
-| CPU for the 15-test suite | 32 core-s | **8 core-s** | 190 core-s |
-| Ready in, warm / cold | 5.5 s | **0.6 s** | 2.8 / 14.0 s |
-| Disk | 2.7 GB | 0.6 GB | 10 GB |
+| RAM on the Mac, idle and during tests | 1.9–2.1 GB ([how it's counted](bench/RESULTS.md#memory-of-native)) | **0.3–0.4 GB** | 7.1–7.5 GB |
+| CPU idle (% of one core) | 1.6 % | **1.1 %** | 13.9 % |
+| CPU for the 15-test suite | 34 core-s | **8 core-s** | 190 core-s |
+| Ready in, warm / cold | 2.5 s | **0.6 s** | 2.8 / 14.0 s |
+| Disk | 2.6 GB | 0.6 GB | 10 GB |
 
 ### What each backend can do
 
@@ -275,7 +313,7 @@ Reproduce with `bench/bench.sh sim|native|emu all`, then `python3 bench/charts.p
 
 | Env var | Default |
 |---|---|
-| `DROIDCRATE_SHOW_SECURE` | `1`: screens an app marks secure (`FLAG_SECURE`, common in bank apps) show in the window and in screenshots; `0` leaves them black, as Android does. Only on Android 15 |
+| `DROIDCRATE_SHOW_SECURE` | `1`: screens an app marks secure (`FLAG_SECURE`, common in bank apps) show in the window and in screenshots; `0` leaves them black, as Android does. Only on Android 15 and 16 |
 | `DROIDCRATE_ANNOTATION` | none (or pass `--annotation`) |
 | `DROIDCRATE_BOOT_TIMEOUT` | `120` seconds |
 | `DROIDCRATE_DNS` | the DNS server the Mac uses at the moment (comma-separate several) |
@@ -357,6 +395,8 @@ What it doesn't do:
 - **Android 17 and Espresso:** tests need Espresso ≥ 3.6 (3.7.0 is current). 3.5.x calls `InputManager.getInstance()`, which API 37 removed, so Compose clicks fail on droidsim and on the emulator alike.
 - **UI Automator on native:** `launcherPackageName` reports `com.android.settings` (FallbackHome). Wait on `currentPackageName` instead.
 - **Location is foreground-only:** fixes only reach foreground apps. A location test has to put an activity on screen first.
+- **16 KB pages:** native has 4 KB pages, as most phones do. For phones with 16 KB, see [above](#is-your-app-ready-for-16-kb-pages).
+- **No Bluetooth.** Android's own Settings doesn't expect that: its page "Accessibility" closes with an error on Android 13 and newer, and "Connected devices" on 12 to 14.
 - **Native libraries:** apps that ship only x86_64 or 32-bit Arm `.so` files won't run, on any version of Android. arm64 libraries are fine.
 - The engine has its own list of [known gaps](https://github.com/chingiz/droidcrate-engine#known-gaps).
 

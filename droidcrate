@@ -8,7 +8,7 @@
 #   0 ok/exited, 1 app crashed, 2 could not start, 3 ANR, 124 still running at timeout (launch-check pass)
 set -euo pipefail
 
-VERSION="0.3.1"
+VERSION="0.4.0"
 SCRIPT_DIR="$(src="${BASH_SOURCE[0]}"
   while [[ -L "$src" ]]; do   # follow symlinks (brew / install.sh link the CLI into a bin dir)
     dir="$(cd "$(dirname "$src")" && pwd)"; src="$(readlink "$src")"; [[ "$src" == /* ]] || src="$dir/$src"
@@ -18,8 +18,8 @@ SCRIPT_DIR="$(src="${BASH_SOURCE[0]}"
 SIM_BASE_PORT="${DROIDCRATE_SIM_BASE_PORT:-5585}"
 NATIVE_BASE_PORT="${DROIDCRATE_NATIVE_BASE_PORT:-5650}"
 ENGINE="${DROIDCRATE_ENGINE:-}"                       # droidcrate-engine's program, if it isn't where find_engine looks
-ENGINE_VERSION="0.3.0"                               # the engine that `droidcrate up` installs; it has a license of its own
-ENGINE_SHA256="ce6deeb04933780fb818f7f9572182f64cf51b8608de6f941a9be6641eb56058"
+ENGINE_VERSION="0.4.0"                               # the engine that `droidcrate up` installs; it has a license of its own
+ENGINE_SHA256="50448962d06f42505c96554f6a29dd9815b06476a59d7a4dbbf2ac57d59994f3"
 ENGINE_TEAM=""                                       # the Apple team that has to have signed it; no version has an Apple signature yet
 ENGINE_REPO="https://github.com/chingiz/droidcrate-engine"
 ENGINE_URL="$ENGINE_REPO/releases/download/v$ENGINE_VERSION/droidcrate-engine-$ENGINE_VERSION-arm64.tar.gz"
@@ -97,6 +97,60 @@ apk_uses_gms() {
     | holds -E 'com\.google\.android\.(gms\.version|geo\.API_KEY)|com\.google\.firebase'
 }
 
+libs_not_16k() {   # libs_not_16k <apk>: its 64-bit native libraries that phones with 16 KB pages can't load: "built <name>" or "packed <name>" for each
+  # The two rules are those of https://developer.android.com/guide/practices/page-sizes: the parts of the library that get
+  # loaded are aligned to 16 KB, and one that isn't compressed also starts at a multiple of 16 KB in the APK.
+  perl - "$1" 2>/dev/null <<'PERL'
+use strict; use Compress::Raw::Zlib;
+open(my $f, "<:raw", $ARGV[0]) or exit 1;
+sub at { my ($where, $n) = @_; my $b = ""; seek($f, $where, 0); read($f, $b, $n); return $b }
+my $size = -s $f; my $n = $size < 65557 ? $size : 65557;
+my $end = at($size - $n, $n); my $i = length $end;   # the end of the zip's list; a comment may follow, of the length that it says
+do { $i = $i > 0 ? rindex($end, "PK\5\6", $i - 1) : -1; exit 1 if $i < 0 } until $n - $i >= 22 && $n - $i - 22 == unpack("v", substr($end, $i + 20, 2));
+my ($len, $from) = unpack("VV", substr($end, $i + 12, 8));
+my $list = at($from, $len); my %bad;
+for (my $p = 0; substr($list, $p, 4) eq "PK\1\2"; ) {
+  my ($method, $packed, $nlen, $xlen, $clen, $head) = (unpack("v", substr($list, $p + 10, 2)), unpack("V", substr($list, $p + 20, 4)),
+    unpack("vvv", substr($list, $p + 28, 6)), unpack("V", substr($list, $p + 42, 4)));
+  my $name = substr($list, $p + 46, $nlen); $p += 46 + $nlen + $xlen + $clen;
+  next unless $name =~ m{^lib/(?:arm64-v8a|x86_64)/([^/]+\.so)$}; $name = $1;
+  my $data = $head + 30 + unpack("v", at($head + 26, 2)) + unpack("v", at($head + 28, 2));
+  # Unpack only as much as is asked for: the headers are nearly always at the front
+  my ($so, $read, $z) = ("", 0, Compress::Raw::Zlib::Inflate->new(-WindowBits => -MAX_WBITS));
+  my $first = sub { my $want = shift;
+    while (length($so) < $want && $read < $packed) {
+      my $part = at($data + $read, $packed - $read < 65536 ? $packed - $read : 65536); last unless length $part; $read += length $part;
+      if ($method == 0) { $so .= $part } else { my $out = ""; my $st = $z->inflate($part, $out); $so .= $out; last if $st != Z_OK }
+    }
+    return length($so) >= $want };
+  next unless $first->(64) && substr($so, 0, 5) eq "\x7fELF\2";
+  my ($at, $each, $count) = (unpack("Q<", substr($so, 32, 8)), unpack("vv", substr($so, 54, 4)));
+  next unless $first->($at + $each * $count);
+  for my $k (0 .. $count - 1) {
+    my $h = substr($so, $at + $k * $each, 56);
+    $bad{$name} = "built" if unpack("V", $h) == 1 && unpack("Q<", substr($h, 48, 8)) % 16384;
+  }
+  $bad{$name} ||= "packed" if $method == 0 && $data % 16384;
+}
+print "$bad{$_} $_\n" for sort keys %bad;
+PERL
+}
+
+names() {   # names <built|packed>: those of the list on stdin, on one line and not more than five
+  awk -v what="$1" '$1 == what { n++; if (n <= 5) s = s (n > 1 ? ", " : "") $2 } END { if (n > 5) s = s " and " n - 5 " more"; print s }'
+}
+
+check_16k() {   # check_16k <apk> <backend>: only a hint, the app is started all the same. Native has 4 KB pages, droidsim the Mac's 16 KB
+  local bad built packed here="native has 4 KB pages, so it runs here; sim has 16 KB."; bad="$(libs_not_16k "$1" || true)"
+  [[ -n "$bad" ]] || return 0
+  built="$(names built <<<"$bad")"; packed="$(names packed <<<"$bad")"
+  log "this app isn't ready for phones with 16 KB pages, and Google Play asks for that if it targets Android 15 or newer:"
+  [[ -z "$built" ]]  || log "  built for 4 KB: $built (take a newer version of the library, or build it with NDK r28 or newer)"
+  [[ -z "$packed" ]] || log "  not aligned in the APK: $packed (build it with Android Gradle plugin 8.5.1 or newer)"
+  [[ "$2" != sim ]]  || here="sim has 16 KB pages, too, so it may crash here; with --native it runs."
+  log "  $here More: https://developer.android.com/guide/practices/page-sizes"
+}
+
 proxy_args() {   # proxy_args <the Mac's address, as Android sees it>: DROIDCRATE_PROXY* as boot args
   if [[ -n "${DROIDCRATE_PROXY_PAC:-}" ]]; then
     echo "androidboot.droidcrate_pac=$DROIDCRATE_PROXY_PAC"
@@ -125,6 +179,14 @@ wait_booted() {   # wait_booted <serial> <command that shows its logs> [pid whos
     [[ -z "$pid" ]] || kill -0 "$pid" 2>/dev/null || die "Android stopped while it was starting (see: $hint)"
     (( SECONDS - from < BOOT_TIMEOUT )) || die "Android did not finish booting in ${BOOT_TIMEOUT}s (see: $hint)"
   done
+  # Android mounts the shared storage a moment later; an app that starts now would not find its files there.
+  # (Android 7 makes the folder "Android" only for the first app that wants it, so there any other will do.)
+  # Android 10 also starts its backup service then, and an app that is installed before that waits for it forever.
+  tmo 10 adb -s "$serial" shell '
+    sdk=$(getprop ro.build.version.sdk) i=0
+    until [ -d /sdcard/Android ] || { [ "$sdk" = 24 ] && [ -n "$(ls /sdcard 2>/dev/null)" ]; } || [ $i -ge 50 ]; do sleep 0.1; i=$((i + 1)); done
+    [ "$sdk" = 29 ] || exit 0
+    until [ -n "$(dumpsys backup)" ] || [ $i -ge 50 ]; do sleep 0.1; i=$((i + 1)); done' >/dev/null 2>&1 || true
 }
 
 show_secure_screens() {   # show_secure_screens <serial>
@@ -177,7 +239,7 @@ has_android()    { [[ -e "$1/rootfs-$2.ready" ]]; }      # has_android <engine's
 all_versions()   { (cd "$1/versions" 2>/dev/null && ls -d [0-9]* | tr '\n' ' '); }
 version_of() {   # version_of <engine's folder> <api> <RELEASE|DOWNLOAD|DISK>
   [[ "$2" =~ ^[0-9]+$ && -f "$1/versions/$2/version" ]] || die "there is no Android with API $2 here. These are: $(all_versions "$1")"
-  (. "$1/versions/$2/version"; echo "${!3}")
+  (. "$1/versions/$2/version"; echo "${!3:-}")
 }
 android_name()   { local n; n="$(version_of "$(engine_home "$ENGINE")" "$1" RELEASE)" || exit 2; echo "Android $n"; }
 api_flag()       { [[ "$1" != "$DEFAULT_API" ]] && echo " --api $1" || true; }
@@ -208,10 +270,15 @@ need_android() { # need_android <api>: what --api asks for is downloaded, if it 
   [[ -n "$API" ]] || die "$name isn't on this Mac (run: droidcrate up$(api_flag "$1"))"
   "$home/scripts/setup.sh" --api "$1" >&2 || die "could not set up $name; run 'droidcrate up$(api_flag "$1")' to continue"
 }
-only_with() {    # only_with <file> <instance> <its api> <what>: some things need a file in versions/<api>/, and not each version has it yet
-  [[ ! -e "$(engine_home "$ENGINE")/versions/$3/$1" ]] || return 0
-  local name; name="$(android_name "$3")" || exit 2
-  die "$4 only with Android 15 for now, and '$2' is $name"
+only_with() {    # only_with <camera|google> <instance> <its api> <what>: not each version has everything yet. HAS in versions/<api>/version says it
+  local home name v with=""; home="$(engine_home "$ENGINE")"
+  name="$(android_name "$3")" || exit 2
+  for v in $(all_versions "$home"); do
+    [[ " $(version_of "$home" "$v" HAS) " == *" $1 "* ]] || continue
+    [[ "$v" != "$3" ]] || return 0
+    with="${with:+$with, }$(version_of "$home" "$v" RELEASE)"
+  done
+  die "$4 only with Android $with for now, and '$2' is $name"
 }
 
 ask() {   # ask <question>: yes only if somebody at the terminal says so. Not from stdin: `curl | bash` may have started this
@@ -235,7 +302,7 @@ engine_install() {   # engine_install <folder> <instance> <api> [--accept-licens
   if [[ ! -e "$next/checked" || ! -d "$new" ]]; then
     rm -rf "$next"; mkdir -p "$next"
     [[ -z "$ENGINE_TEAM" ]] || rule=(-R="anchor apple generic and certificate leaf[subject.OU] = \"$ENGINE_TEAM\"")
-    log "downloading droidcrate-engine $ENGINE_VERSION (24 MB)"
+    log "downloading droidcrate-engine $ENGINE_VERSION (40 MB)"
     if ! curl -fsSL --retry 3 -o "$next/engine.tar.gz" "$ENGINE_URL"; then why="could not download $ENGINE_URL"
     elif [[ "$(shasum -a 256 < "$next/engine.tar.gz" | cut -d' ' -f1)" != "$ENGINE_SHA256" ]]; then why="the download isn't the expected file (checksum differs)"
     elif ! tar -xzf "$next/engine.tar.gz" -C "$next"; then why="could not unpack the engine"
@@ -333,7 +400,7 @@ native_start() {   # native_start <instance> <profile> [fresh]
   read -r w h dpi <<<"$(profile_display "$profile")"
   while IFS= read -r a; do args+=(--set "$a"); net="$net$a,"; done < <(native_net_args)
   if [[ -e "$dir.google" ]]; then
-    only_with droidcrate-google.jar "$inst" "$api" "Google Play services (droidcrate google off --instance $inst) work"
+    only_with google "$inst" "$api" "Google Play services (droidcrate google off --instance $inst) work"
     native_running "$inst" || google_setup "$api"
     root="$root-google"; net="${net}google,"
   fi
@@ -494,6 +561,7 @@ cmd_run() {
     fi
   fi
 
+  check_16k "$apk" "$backend"
   if [[ "$backend" == "sim" ]]; then
     local args=("$apk" --instance "$inst" --profile "$profile")
     [[ -n "$headless" ]] && args+=(--headless)
@@ -663,7 +731,7 @@ cmd_camera() {   # droidcrate camera [on|off] [--instance N]: the Mac's camera f
   [[ "$backend" != sim ]] || die "only native can use the Mac's camera"
   need_engine
   [[ -d "$(native_dir "$inst")" ]] || die "no native instance '$inst' yet (droidcrate up starts it)"
-  only_with droidcrate-camera.rc "$inst" "$(instance_api "$inst")" "there are cameras"
+  only_with camera "$inst" "$(instance_api "$inst")" "there are cameras"
   "$ENGINE" camera "$(native_dir "$inst")" ${want:+"$want"}
 }
 
@@ -677,7 +745,7 @@ cmd_google() {   # droidcrate google [on|off] [--instance N]: Google Play servic
   if [[ -z "$want" ]]; then if [[ -e "$dir.google" ]]; then echo on; else echo off; fi; return; fi
   if [[ "$want" == on ]]; then
     api="$(choose_api "$inst")" || exit 2
-    only_with droidcrate-google.jar "$inst" "$api" "Google Play services work"
+    only_with google "$inst" "$api" "Google Play services work"
     need_android "$api"
     google_setup "$api"
     mkdir -p "$STATE_DIR/native"; : >"$dir.google"
@@ -827,7 +895,7 @@ cmd_versions() {   # droidcrate versions [remove N]
         names="${names:+$names, }$d"; ! native_running "$d" || names="$names (running)"
       done
       printf '%-5s %-8s %-10s %-12s %s\n' "$api" "$(version_of "$home" "$api" RELEASE)" "$(version_of "$home" "$api" DOWNLOAD)" \
-        "$(if has_android "$home" "$api"; then du -sh "$home/rootfs-$api" 2>/dev/null | cut -f1 | tr -d ' '; else echo no; fi)" "${names:--}"
+        "$(if [[ -d "$home/rootfs-$api" ]]; then du -sh "$home/rootfs-$api" 2>/dev/null | cut -f1 | tr -d ' '; else echo no; fi)" "${names:--}"
     done
     return
   fi
@@ -919,8 +987,8 @@ droidcrate $VERSION: run Android apps locally, without the emulator and without 
 
   droidcrate up [opts]                start native Android and open its window; installs or updates it first
                                       (downloads Android from Google once, 769 MB)
-      --api N                       another version than Android 15, such as --api 24 for Android 7.0. It is a device
-                                    of its own, named api24. All commands below take --api, too
+      --api N                       another version than Android 15: 24 is Android 7.0, 29 to 36 are 10 to 16. It is a
+                                    device of its own, named apiN. All commands below take --api, too
       --headless --instance N --profile phone|tablet|...
       --accept-license              for scripts: you accept Google's license for Android's files
   droidcrate versions                 the versions of Android there are, their size, and which are on this Mac

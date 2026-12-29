@@ -159,7 +159,7 @@ mac_used_mb() {   # memory in use on the whole Mac, average of 3 s
 }
 native_disk() {
   local home; home="$(cd "$(dirname "$("$DROIDCRATE" status | awk '/^engine:/ { print $2 }')")/.." && pwd)"
-  perf_row disk_runtime_mb "$(du -sm "$home/rootfs${GOOGLE:+-google}" | cut -f1)"
+  perf_row disk_runtime_mb "$(du -sm "$home/rootfs-35${GOOGLE:+-google}" | cut -f1)"
   perf_row disk_code_cache_mb "$(du -sm "$HOME/Library/Caches/droidcrate-engine" | cut -f1)"
   perf_row disk_instance_mb "$(du -sm "$NATIVE_DIR" | cut -f1)"
   # Apple's footprint counts a page once for every process that shares it. What Android really takes is what the

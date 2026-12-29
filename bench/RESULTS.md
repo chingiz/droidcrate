@@ -1,27 +1,27 @@
 # droidcrate benchmark: native vs sim vs Android Emulator
 
-Native (engine 0.3.0) and sim (droidsim 1.1.17205650) were measured on 2026-12-26, the emulator (37.3.10) on 2026-12-15 and 16, on the dev Mac with `bench/bench.sh`. Raw numbers are in `results/*.tsv`.
+Native (engine 0.4.0) was measured on 2026-12-29, sim (droidsim 1.1.17205650) on 2026-12-26, the emulator (37.3.10) on 2026-12-15 and 16, on the dev Mac with `bench/bench.sh`. Raw numbers are in `results/*.tsv`.
 
 | | native (droidcrate-engine) | sim (droidsim) | emu (Android Emulator) |
 |---|---|---|---|
-| Android | 15 (API 35) | 17 (API 37) | 17 (API 37), Google Play image |
+| Android | 15 (API 35), from Google's image | 17 (API 37) | 17 (API 37), Google Play image |
 | Runs as | about 80 macOS processes | `apksim` on host ART | `qemu-system-aarch64-headless`, AVD `Medium_Phone_API_37.0`, `-no-window` |
 
-The host is an Apple M5 (10 cores) with 16 GB RAM, running macOS 27.2. Each backend ran alone, except that a second, idle Android of native was running while native was measured. While native and sim were measured, the Mac was on battery and other programs were open. The test app is TestingDroidSim's debug APK (11.7 MB).
+The host is an Apple M5 (10 cores) with 16 GB RAM, running macOS 27.2. Each backend ran alone, except that a second, idle Android of native (7.0) was running while native was measured. While native and sim were measured, the Mac was on battery and other programs were open. The test app is TestingDroidSim's debug APK (11.7 MB).
 
 ## Headline
 
 | | native (experimental) | sim | emu |
 |---|---|---|---|
-| Time to a usable device | 5.4–6.8 s | **0.6 s** | 2.8–3.0 s (snapshot), 14 s (cold) |
-| RAM, idle (host footprint) | 1.7 GB | **0.31 GB** | 7.1 GB |
+| Time to a usable device | 2.5–4.3 s | **0.6 s** | 2.8–3.0 s (snapshot), 14 s (cold) |
+| RAM, idle (host footprint) | 1.9 GB | **0.31 GB** | 7.1 GB |
 | RAM, peak during the test suite | 2.1 GB | **0.41 GB** | 7.5 GB |
-| CPU, idle (% of one core) | 1.7 % | **1.1 %** | 13.9 % |
-| CPU spent on the 15-probe suite | 32 core-s | **8 core-s** | 190 core-s |
+| CPU, idle (% of one core) | 1.6 % | **1.1 %** | 13.9 % |
+| CPU spent on the 15-probe suite | 34 core-s | **8 core-s** | 190 core-s |
 | Limitation probes passed | **15 / 15** with Google Play services, 14 without | 3 / 15 | **15 / 15** |
 
-- **native** passes everything droidsim can't; for Google Play services it needs `droidcrate google on`. It uses about a quarter of the emulator's RAM and about a sixth of its CPU under load.
-- **sim** is by far the lightest: more than 5x less RAM than native, more than 20x less than the emulator. It is good for UI and logic tests that stay inside one app.
+- **native** passes everything droidsim can't; for Google Play services it needs `droidcrate google on`. It uses about a quarter of the emulator's RAM and less than a fifth of its CPU under load.
+- **sim** is by far the lightest: about 6x less RAM than native, more than 20x less than the emulator. It is good for UI and logic tests that stay inside one app.
 - **emu** passes everything and has Google's own Play services. It is also by far the heaviest. On a 16 GB Mac it uses almost half of RAM.
 
 ## Boot
@@ -30,24 +30,26 @@ The CPU column is the backend processes' own CPU time from start until `sys.boot
 
 | Backend | Variant | Seconds | CPU core-s |
 |---|---|---|---|
-| native | new instance | 5.4 / 5.8 / 6.8 | 12–14 |
-| native | existing instance | 5.5 / 5.5 / 5.5 | 12 |
+| native | new instance | 2.9 / 2.9 / 4.3 | 7.5–8.2 |
+| native | existing instance | 2.5 / 2.5 / 2.6 | 6.6–7.0 |
 | sim | adbd start, warm instance (5 runs) | 0.62 (first run 1.16) | 0.36–0.41 |
 | emu | cold boot (`-no-snapshot-load`) | 13.6 / 14.5 | 45.5 / 51.2 |
 | emu | quick boot from snapshot | 2.8 / 2.8 / 3.0 | 2.7 / 2.9 / 4.0 |
 
-The emulator's quick boot restores a RAM snapshot, so the device it gives you was already running. Native has no equivalent yet.
+The emulator's quick boot restores a RAM snapshot, so the device it gives you was already running. Native has no equivalent; it really starts each time. Up to engine 0.3.0 that took 5.5 s, with another build of Android 15.
+
+`droidcrate up` and `run` wait a little longer than `sys.boot_completed`, until `/sdcard` is there, too: 5.5 s for a new instance.
 
 ## Day-to-day operations (medians)
 
 | | native | sim | emu |
 |---|---|---|---|
-| `adb install` fresh | **0.08 s** | 0.26 s | 0.43 s |
+| `adb install` fresh | **0.07 s** | 0.26 s | 0.43 s |
 | `adb install -r` while the app runs | **0.09 s** | **30.4 s** ⚠️ | 0.26 s |
-| Cold activity start, wall (`am start -W`) | **0.44 s** | 0.54 s | 0.87 s |
-| Cold activity start, `TotalTime` | 376 ms | 88 ms* | 809 ms |
+| Cold activity start, wall (`am start -W`) | **0.46 s** | 0.54 s | 0.87 s |
+| Cold activity start, `TotalTime` | 402 ms | 88 ms* | 809 ms |
 | `am instrument` round trip (one trivial test) | **0.48 s** | **0.48 s** | 0.58 s |
-| 15-probe suite, wall | **44 s** | 88 s** | 58 s |
+| 15-probe suite, wall | **45 s** | 88 s** | 58 s |
 
 \* droidsim's own `TotalTime`, which isn't comparable to a real system_server's. Use the wall row.
 \*\* droidsim's wall time is inflated by its failing probes waiting out their timeouts: about 58 s of the 88 s is UI Automator, location and permission dialog waits.
@@ -56,11 +58,11 @@ The emulator's quick boot restores a RAM snapshot, so the device it gives you wa
 
 | | native | sim | emu |
 |---|---|---|---|
-| Host footprint, idle | 1745 MB in about 80 processes | 306 MB | 7128 MB |
-| Host footprint during suite, avg / peak | 1832 / 2066 MB | 286 / 406 MB | 7264 / 7457 MB |
-| Given back to the Mac when it stops | 1183 MB | not measured | not measured |
-| Disk: runtime | 2108 MB Android's files, 421 MB prepared code | 589 MB (apksim pack) | 2655 MB system image (emulator binary not counted) |
-| Disk: per instance | 149 MB | 24 MB | 7323 MB AVD dir (2.3 GB of it snapshots) |
+| Host footprint, idle | 1873 MB in about 80 processes | 306 MB | 7128 MB |
+| Host footprint during suite, avg / peak | 1893 / 2094 MB | 286 / 406 MB | 7264 / 7457 MB |
+| Given back to the Mac when it stops | 1140 MB | not measured | not measured |
+| Disk: runtime | 2070 MB Android's files, 362 MB prepared code | 589 MB (apksim pack) | 2655 MB system image (emulator binary not counted) |
+| Disk: per instance | 157 MB | 24 MB | 7323 MB AVD dir (2.3 GB of it snapshots) |
 
 Memory is macOS `phys_footprint` summed over the backend's processes. `ps` RSS undercounts VMs.
 
@@ -68,7 +70,7 @@ Memory is macOS `phys_footprint` summed over the backend's processes. `ps` RSS u
 
 ### Memory of native
 
-Native needs two numbers. macOS counts a page that several processes share once for each of them in some cases, so the summed footprint (1.7 GB) is too high. How much less memory the whole Mac uses once Android has stopped (1.2 GB) is closer to what it costs; other programs move that by some tens of MB. The charts and the README use the higher number, because it is measured like the others.
+Native needs two numbers. macOS counts a page that several processes share once for each of them in some cases, so the summed footprint (1.9 GB) is too high. How much less memory the whole Mac uses once Android has stopped (1.1 GB) is closer to what it costs; other programs move that by some tens of MB. The charts and the README use the higher number, because it is measured like the others.
 
 ### Native with Google Play services
 
@@ -76,14 +78,14 @@ The same measurement with `droidcrate google on` (microG), taken right after the
 
 | | without | with |
 |---|---|---|
-| Start, existing instance | 5.5 s, 12 core-s | 5.9 s, 14 core-s |
-| Cold activity start, wall | 0.44 s | 0.44 s |
-| 15-probe suite | 44 s, 32 core-s | 44 s, 33 core-s |
-| CPU, idle (% of one core) | 1.7 % | 1.6 % |
-| Host footprint, idle | 1745 MB | 1825 MB |
-| Host footprint during suite, peak | 2066 MB | 2188 MB |
-| First start of a new instance | 5.8 s | 9 s, because droidcrate waits until Google knows it (timed twice by hand, not with the script) |
-| Disk, on top | – | 0.7 GB: 113 MB download, 168 MB for Android's second copy (it shares the rest with the first), 404 MB prepared code |
+| Start, existing instance | 2.5 s, 7 core-s | 2.6 s, 8 core-s |
+| Cold activity start, wall | 0.46 s | 0.46 s |
+| 15-probe suite | 45 s, 34 core-s | 44 s, 34 core-s |
+| CPU, idle (% of one core) | 1.6 % | 1.4 % |
+| Host footprint, idle | 1873 MB | 1938 MB |
+| Host footprint during suite, peak | 2094 MB | 2278 MB |
+| First start of a new instance | 2.9 s | 7.1 s, because droidcrate waits until Google knows it |
+| Disk, on top | – | 0.7 GB: 113 MB download, 168 MB for Android's second copy (it shares the rest with the first), 398 MB prepared code |
 | Probes passed | 14 | 15 |
 
 ## Limitation probes
@@ -138,4 +140,5 @@ bench/bench.sh emu all     # with sim and native stopped (`droidcrate down`)
 Notes on method:
 - CPU is per process: every 0.2 s, each backend process's cumulative CPU time is sampled. Host-wide `top` was useless here because macOS's `mediaanalysisd` used about 2 cores in the background.
 - Memory is sampled twice a second.
+- Native's prepared code was measured by hand: a new Android 15 with an empty `~/Library/Caches/droidcrate-engine`, after a start and three apps. The folder is shared by all versions of Android on the Mac.
 - The emulator's perf numbers were taken after a 90 s settle following boot. Right after boot, installs took up to 9 s and starts up to 2.4 s while the Play image finished its own first-boot work.

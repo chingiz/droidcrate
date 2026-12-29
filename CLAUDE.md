@@ -5,7 +5,7 @@ One bash CLI (`./droidcrate`) with two backends:
 
 - **sim**: droidsim (`ANDROID_CLI_APKSIM=1 android --no-metrics apksim -- ...`). Real AOSP framework on host ART with fake system services. One app per process. Fast (~1 s, ~0.5 GB).
   Can't do: GMS, permission dialogs / `pm revoke`, deep links, cross-package UI Automator, `svc wifi/data`, lifecycle stop, non-phone sizes in adbd mode.
-- **native** (experimental, since 2026-12-24): droidcrate-engine, our own program in a separate repo (`~/devve/droidcrate-engine`, github.com/chingiz/droidcrate-engine). Runs Android 15, or 7.0 with `--api 24`, as macOS processes: no VM, no Hypervisor.framework, no dependencies. Own window. adb on 127.0.0.1:5650-5689.
+- **native** (experimental, since 2026-12-24): droidcrate-engine, our own program in a separate repo (`~/devve/droidcrate-engine`, github.com/chingiz/droidcrate-engine). Runs Android 15, or 7.0, 10, 11, 12, 12L, 13, 14 and 16 with `--api N`, as macOS processes: no VM, no Hypervisor.framework, no dependencies. Own window. adb on 127.0.0.1:5650-5689.
   It depends on nothing; droidcrate only calls its program (`boot`, `status`, `window`, `stop`, `--instance DIR CMD`) and `scripts/setup.sh`.
 
 The user's decisions of 2026-12-25: no VM features. The third backend, box (redroid in a Lima VM), was removed in 0.2.0; don't bring it back. The engine's source is public and free for personal use; describe its license with those words only.
@@ -17,18 +17,30 @@ The user's decisions of 2026-12-25: no VM features. The third backend, box (redr
 - `docs/logo-light.svg`, `docs/logo-dark.svg`: the logo, a green box with eyes (the user's choice of 2026-12-26). The word is drawn with the strokes of the camera's picture (engine: `camera/dc_picture.h`), so it needs no font
 - `install.sh`: curl | bash installer (adb and android-cli from Homebrew, clones to ~/.droidcrate/src, links into brew's bin); `Formula/droidcrate.rb`: Homebrew formula (this repo doubles as the tap)
 - `LICENSE` (Apache-2.0), `NOTICE`. The engine has a license of its own, in its repo
-- `bench/bench.sh sim|native|emu [boot|perf|limits|all]`: benchmark against droidsim and the Android Emulator; results in `bench/RESULTS.md` + `bench/results/*.tsv`. The limitation probes are instrumentation tests in ~/AndroidStudioProjects/TestingDroidSim (copies in `bench/probes/`)
+- `bench/bench.sh sim|native|emu [boot|perf|limits|all]`: benchmark against droidsim and the Android Emulator; results in `bench/RESULTS.md` + `bench/results/*.tsv`. Before `charts.py`, replace the old rows of a backend, don't add to them, and leave out `disk_code_cache_mb` if the Mac has several versions of Android: they share that folder. The limitation probes are instrumentation tests in ~/AndroidStudioProjects/TestingDroidSim (copies in `bench/probes/`)
 
 ## Android versions (`--api N`)
-- The plan (approved 2026-12-26): Android 7 and up, Google's images only, oldest first. Done: 24 (7.0) and 35 (15). `DEFAULT_API` is 35.
+- The plan (approved 2026-12-26): Android 7 and up, Google's images only. Done: 24 (7.0), 29 (10), 30 (11), 31 (12), 32 (12L), 33, 34, 35 (15) and 36. `DEFAULT_API` is 35. Missing: 25 to 28 (each needs an ART of its own) and 37; the user doesn't want them for now (2026-12-29).
 - Each version is a device of its own: no `--api` or 35 means `a1`, N means `apiN`, in `test` `t-apiN`. `<instance>.android` keeps the version; an existing device can't change it (`choose_api`). All small commands take `--api`, and it always means native.
-- Ports: `native_index` gives `apiNN` and `t-apiNN` one each (24: 5659 and 5679); all other names go through `instance_index`.
+- Ports: `native_index` gives `apiNN` and `t-apiNN` one each (24: 5659 and 5679, 29 to 36: 5664 to 5669, 5650, 5651); all other names go through `instance_index`.
 - `need_android` downloads a missing version only if `--api` was given, otherwise it names the command. `engine_install` prepares all versions that are on the Mac. `versions remove N` deletes the files and keeps the devices' data.
-- Only on 15 so far: camera, Google Play services (`only_with` says so).
+- What not all versions have is in `HAS` in `versions/N/version`, and `only_with` reads it: the camera on 13 to 16, Google Play services on 15.
 - Android 7's own limits, not ours: its H.264 encoder crashes, no ISRG Root X1 (Let's Encrypt), WebView 52, `screencap` writes nothing for `FLAG_SECURE` screens, `cmd location`, `cmd window user-rotation` and `cmd notification post` don't exist, `am start -W` never returns for an activity that ends at once.
-- In the engine: `versions/<api>/` has everything special about a version (`version` = image, checksum, sizes, runtime; `trim.sh`, `install.sh`, init files). A new version starts with that folder and its ART (`art/24` for 7.0, `art-src-24/`).
+- 10 and 11 (`art/30/` has the build file for both: `make -C art/30`, with `API=29` for 10; `art/29/` only has its patch and result). 10 has ART and bionic in one package, `com.android.runtime`, its compiler is `dex2oat`, its product partition is `system/product`, and `/sdcard` is made by the `sdcard` daemon with the kernel's `sdcardfs` (`src/mount.c`).
+- Android 10's own bugs: an app that is installed before its backup service is up (about 1.5 s after `boot_completed`) hangs forever, so `wait_booted` waits for that; `am start -W` never returns for an activity that ends at once; encoders fed by a surface need `debug.stagefright.c2inputsurface=-1`; its ImageWriter ignores the format.
+- `wait_booted` also waits for `/sdcard/Android` (on 7 for anything in `/sdcard`, because that folder comes with the first app).
+- 12 to 14 have no ART of their own: `RUNTIME_OF=35` puts Android 15's complete ART package into them, so `get-android.sh` also gets 15 if it is missing. 16 has a port (`art/36/`, `art-src-36/`, `make -C art API=36`).
+- `LIKE=N` in `versions/<api>/version`: everything else is described in that version's folder (31 and 32 like 33, 36 like 35).
+- 10 to 13 want graphics memory by HIDL (`drivers/mapper2.cpp`), 10 to 12 the screen by Google's composer service (`drivers/hwcomposer2.c`). 7 to 11 draw with `libGLES_swiftshader.so` and play with `audio.primary.droidcrate.so`; 11 has a sound service of ours, too (`drivers/audio-service.cpp`). A camera for 12 and older would be a C module `camera.droidcrate.so` for Google's HIDL provider.
+- No Bluetooth: Settings' "Accessibility" crashes on 13 and up "Connected devices" on 12 to 14 and 16, and "Developer options" on 14 and 15, because there is no Bluetooth adapter. Only a Bluetooth driver would help.
+- Android runs with 4 KB pages on all versions (`getconf PAGE_SIZE`). Google's files of 15 and 16 are already built for 16 KB. droidsim has the Mac's 16 KB pages: a library built for 4 KB crashes there (SIGBUS), one that is only badly aligned in the APK runs.
+- `run` calls `check_16k` for both backends: `libs_not_16k` reads the APK with perl (no SDK needed) and gives the same answers as `zipalign -c -P 16` and `llvm-readelf -l`, tried on 39 APKs with 99 libraries. `apksigner` aligns libraries to 16 KB by itself, so test APKs with a bad alignment need `--alignment-preserved true`.
+- The end of a library's code can share a 16 KB page with data. `src/patch.c` runs a copy of it ("the tail"); if it is called through pointers often, `run_tail` in `src/sys_mem.c` lets the page itself run. Before, each such call was a signal, and the first video on Android 10 showed 2 pictures a second.
+- `dumpsys` of all services is a good test for a new driver: it calls functions that nothing else does (this is how the wrong place of `dump` in the sound driver was found).
+- In the engine: `versions/<api>/` has everything special about a version (`version` = image, checksum, sizes, runtime; `trim.sh`, `install.sh`, init files). A new version starts with that folder and its ART (`art/24` for 7.0, `art-src-24/`). If its ART has files under the GPL, their source goes into `openjdk-source/`.
 - Android 7 to 9 use register x18, which macOS clears except for programs built for macOS 12. So there is a second build, `droidcrate-engine-old`, with a fork of its own (`src/fork.c`). `boot` starts it by itself; commands into such an instance must use its `run/droidcrate-engine`, never the normal build.
-- Android 7's interfaces: `hwcomposer.droidcrate.so`, `audio.primary.droidcrate.so`, `libGLES_swiftshader.so` (the last SwiftShader with OpenGL ES, `drivers/gles/`). `tools/` has the location and proxy commands that it lacks; `phone/droidcrate-clock.apk` keeps its clock out of the round corner.
+- `openjdk-source/` has the GPL sources for each ART. It was tried by building 10 and 11 from it: only the build IDs differ from `prebuilt/`.
+- Android 7's interfaces: `hwcomposer.droidcrate.so`, `audio.primary.droidcrate.so`, `libGLES_swiftshader.so` (the last SwiftShader with OpenGL ES, `drivers/gles/`). `tools/` has the location command that 7 to 11 lack and the proxy command that 7 lacks; `phone/droidcrate-clock.apk` keeps its clock out of the round corner.
 
 ## Conventions
 - `run` exit codes match apksim: 0 ok, 1 crash, 2 couldn't start, 3 ANR, 124 still running at timeout (the pass case)
@@ -43,6 +55,7 @@ The user's decisions of 2026-12-25: no VM features. The third backend, box (redr
 ## Releases
 - droidcrate: bump VERSION in `droidcrate` (and the README's badge), tag vX.Y.Z, then set the tag and revision in `Formula/droidcrate.rb`, GitHub release with `--latest`. Public since 2026-12-16, Apache-2.0 since 2026-12-18. It was called droidbox before.
 - Engine: its README's "Release" section, then `ENGINE_VERSION` and `ENGINE_SHA256` in `droidcrate`. Releases are in the engine's repo since 0.2.0; the 0.1.0 release that was here is deleted (2026-12-25), so droidcrate 0.1.7 can no longer install native.
+- 0.4.0 of both (2026-12-29) is the first with `--api N` and with Android from Google. Android 7.1 to 9 and 17 are not wanted for now.
 - The engine has no Apple signature yet (the user's Apple account was locked); the next version should: Developer ID plus notarization, then set `ENGINE_TEAM`.
 
 ## Native
@@ -79,7 +92,7 @@ The user's decisions of 2026-12-25: no VM features. The third backend, box (redr
 - To test the window, start a new Android with the new engine: a running one keeps the engine it was started with, and `window` then uses that one, too.
 - Shared storage (`/sdcard`): the engine answers `/dev/fuse` itself, just enough for vold and MediaProvider to mount the volume, and shows the files directly. Before 0.2.1 it was never mounted, so the camera app crashed and nothing could be saved.
 - Video: the engine has the `/dev/dma_heap/system` that Android's software codecs need.
-- Engine tests: `scripts/test.sh` (without Android), `ENGINE=build/droidcrate-engine-old scripts/test.sh` (the build for Android 7), `scripts/test-android.sh` (starts a new Android: a service, storage, colors, cameras, video; 20 s; `API=24` for Android 7), `scripts/test-google.sh` (a new Android with microG and an app with Google's libraries, built by Gradle; needs the internet; 20 s), `scripts/probes.sh`.
+- Engine tests: `scripts/test.sh` (without Android), `ENGINE=build/droidcrate-engine-old scripts/test.sh` (the build for Android 7), `scripts/test-android.sh [PORT]` (starts a new Android: a service, storage, colors, cameras, video, pages of Settings; 30 s; `API=N` for another version, each with a port of its own to run them at once), `scripts/test-google.sh` (a new Android with microG and an app with Google's libraries, built by Gradle; needs the internet; 20 s), `scripts/probes.sh`.
 - Memory: `footprint` over its ~80 processes counts pages shared with the zygote more than once; `idle_mem_given_back_mb` in the benchmark is what the Mac gets back on stop. The README's charts use the summed footprint (1.7 GB), as for the emulator.
 
 ## droidsim
@@ -87,7 +100,7 @@ The user's decisions of 2026-12-25: no VM features. The third backend, box (redr
 - DNS goes through macOS getaddrinfo, so it follows the Mac's DNS, VPN included.
 
 ## Next steps
-0. The approved plan "choose the Android version" (Android 7 and up, Google's images only): Android 7.0 and 15 from Google, the move of existing devices and `--api N` are done; next is a release with those two, if the user says so, then 7.1 to 11, then 12 to 14, 16 and 17. Before that release: measure again for the README's charts (`bench/bench.sh`), and the user decides about Google's license
+0. The README's "What still needs fixing" is the list of open problems; keep it in step with the engine's "Known gaps". First on it: a stand-in Bluetooth adapter, because Settings' "Developer options" crashes on Android 14 and 15 without one (not tried yet)
 1. Sign and notarize the engine when the user's Apple account works
 2. Try `droidcrate test` on a real project (sim + native split); `--only native` ran TestingDroidSim's tests (Gradle needs JAVA_HOME)
 3. Try native on another Mac, on a corporate VPN and with a real bank app
