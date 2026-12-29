@@ -15,7 +15,7 @@
   <img alt="macOS on Apple Silicon" src="https://img.shields.io/badge/macOS-Apple%20Silicon-111?logo=apple&logoColor=white">
   <img alt="No virtual machine" src="https://img.shields.io/badge/virtual%20machine-none-257de0">
   <img alt="Android 7.0 and 10 to 16" src="https://img.shields.io/badge/Android-7.0%20%7C%2010%20to%2016-3ddc84?logo=android&logoColor=white">
-  <img alt="Version 0.4.0, experimental" src="https://img.shields.io/badge/version-0.4.0%20experimental-e8912d">
+  <img alt="Version 0.4.1, experimental" src="https://img.shields.io/badge/version-0.4.1%20experimental-e8912d">
   <a href="#license"><img alt="License: Apache 2.0, engine free for personal use" src="https://img.shields.io/badge/license-Apache%202.0%20%2B%20personal%20use%20engine-d22128"></a>
 </p>
 
@@ -224,6 +224,7 @@ Android 7.1 to 9, and 17, aren't there yet. What else is missing or broken is [b
 **Broken**
 
 - **There is no Bluetooth**, and some pages of Android's Settings crash because of that: "Developer options" on Android 14 and 15, "Accessibility" on 13 to 16, and "Connected devices" on 12 to 14 and 16. Until that is fixed, developer settings can be changed with adb, for example `adb shell setprop debug.layout true`.
+- "Restart" in Android's power menu turns it off, and "Power off" restarts it.
 - Settings shows a wrong size for the storage on Android 14 and older.
 - Android 7.0 has no OpenGL ES 1, and no WebGL in WebView.
 
@@ -237,7 +238,7 @@ Android 7.1 to 9, and 17, aren't there yet. What else is missing or broken is [b
 
 **Not tried yet**
 
-- A sign-in with a Google account, a corporate VPN, real bank apps, and other Macs than an M5 MacBook Air.
+- A sign-in with a Google account, real bank apps, and other Macs than an M5 MacBook Air.
 
 The engine's own list goes into more detail: [known gaps](https://github.com/chingiz/droidcrate-engine#known-gaps). If you find something else, please open an [issue](https://github.com/chingiz/droidcrate/issues).
 
@@ -316,7 +317,7 @@ Reproduce with `bench/bench.sh sim|native|emu all`, then `python3 bench/charts.p
 | `DROIDCRATE_SHOW_SECURE` | `1`: screens an app marks secure (`FLAG_SECURE`, common in bank apps) show in the window and in screenshots; `0` leaves them black, as Android does. Only on Android 15 and 16 |
 | `DROIDCRATE_ANNOTATION` | none (or pass `--annotation`) |
 | `DROIDCRATE_BOOT_TIMEOUT` | `120` seconds |
-| `DROIDCRATE_DNS` | the DNS server the Mac uses at the moment (comma-separate several) |
+| `DROIDCRATE_DNS` | none: macOS looks names up for Android, by the VPN's rules, too. Or a DNS server that Android asks itself (comma-separate several) |
 | `DROIDCRATE_PROXY` | none; `host:port` for Android's HTTP proxy (`127.0.0.1` means the Mac) |
 | `DROIDCRATE_PROXY_PAC` | none; a PAC URL instead of `DROIDCRATE_PROXY` |
 | `DROIDCRATE_PROXY_EXCLUDE` | none; comma-separated hosts that skip the proxy |
@@ -328,7 +329,9 @@ All of them are for native, except `DROIDCRATE_ANNOTATION` and `DROIDCRATE_STATE
 
 ## On a corporate VPN (GlobalProtect and the like)
 
-Native uses the Mac's own network, and looks names up at the first DNS server in the Mac's `/etc/resolv.conf`, so it should follow a VPN. That hasn't been tried on a corporate VPN yet. If an app has no internet, run `droidcrate netcheck`. It checks the Mac and Android in turn and says what to set:
+Native uses the Mac's own network, and since 0.4.1 macOS itself looks names up for Android, so both follow the VPN. Before, Android asked a DNS server directly, and on GlobalProtect no name could be found. The new way works with every DNS server blocked for Android; it hasn't been tried on GlobalProtect itself yet.
+
+If an app has no internet, run `droidcrate netcheck`. It checks the Mac and Android in turn, also whether the company's network opens HTTPS with a certificate that Android doesn't know, and says what to set:
 
 ```bash
 DROIDCRATE_DNS=10.0.0.53 droidcrate serial native          # a DNS server your network allows

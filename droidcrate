@@ -8,7 +8,7 @@
 #   0 ok/exited, 1 app crashed, 2 could not start, 3 ANR, 124 still running at timeout (launch-check pass)
 set -euo pipefail
 
-VERSION="0.4.0"
+VERSION="0.4.1"
 SCRIPT_DIR="$(src="${BASH_SOURCE[0]}"
   while [[ -L "$src" ]]; do   # follow symlinks (brew / install.sh link the CLI into a bin dir)
     dir="$(cd "$(dirname "$src")" && pwd)"; src="$(readlink "$src")"; [[ "$src" == /* ]] || src="$dir/$src"
@@ -18,8 +18,8 @@ SCRIPT_DIR="$(src="${BASH_SOURCE[0]}"
 SIM_BASE_PORT="${DROIDCRATE_SIM_BASE_PORT:-5585}"
 NATIVE_BASE_PORT="${DROIDCRATE_NATIVE_BASE_PORT:-5650}"
 ENGINE="${DROIDCRATE_ENGINE:-}"                       # droidcrate-engine's program, if it isn't where find_engine looks
-ENGINE_VERSION="0.4.0"                               # the engine that `droidcrate up` installs; it has a license of its own
-ENGINE_SHA256="50448962d06f42505c96554f6a29dd9815b06476a59d7a4dbbf2ac57d59994f3"
+ENGINE_VERSION="0.4.1"                               # the engine that `droidcrate up` installs; it has a license of its own
+ENGINE_SHA256="c2cbc49a708d2e316d3fa51fe800d7da7122aca960de4916789eba9116d742f6"
 ENGINE_TEAM=""                                       # the Apple team that has to have signed it; no version has an Apple signature yet
 ENGINE_REPO="https://github.com/chingiz/droidcrate-engine"
 ENGINE_URL="$ENGINE_REPO/releases/download/v$ENGINE_VERSION/droidcrate-engine-$ENGINE_VERSION-arm64.tar.gz"
@@ -760,7 +760,7 @@ cmd_google() {   # droidcrate google [on|off] [--instance N]: Google Play servic
 }
 
 cmd_netcheck() {   # droidcrate netcheck [--instance N]: find the hop where Android's internet stops
-  local inst backend flags_n probe="connectivitycheck.gstatic.com" code dns line proxy problems=0
+  local inst backend flags_n probe="connectivitycheck.gstatic.com" code dns line proxy issuer="" names="" problems=0
   local url="https://$probe/generate_204" serial
   leading_flags native "$@"
   [[ "$backend" != sim ]] || die "droidsim uses the Mac's network directly; there is nothing to check"
@@ -772,6 +772,10 @@ cmd_netcheck() {   # droidcrate netcheck [--instance N]: find the hop where Andr
   echo "Mac"
   code="$(curl -sS -m 8 -o /dev/null -w '%{http_code}' "$url" 2>/dev/null || true)"
   [[ "$code" == 204 ]] && pass "HTTPS to $probe" || fail "HTTPS to $probe from the Mac (got ${code:-no answer}): fix the Mac's own connection first"
+  # Some companies' networks open HTTPS with a certificate of their own, which Macs of the company know and Android doesn't.
+  issuer="$(curl -sv -m 8 -o /dev/null "$url" 2>&1 | sed -n 's/^\* *issuer: //p' || true)"
+  if [[ -z "$issuer" || "$issuer" == *"Google Trust Services"* ]]; then issuer=""
+  else fail "your network opens HTTPS: the certificate of $probe is from \"$issuer\", not from Google"; fi
   line="$(route -n get default 2>/dev/null | awk '/interface:/ { print $2 }' || true)"
   [[ "$line" == utun* || "$line" == gpd* ]] && info "default route goes through $line (a VPN)" || info "default route goes through ${line:-?}"
   proxy="$(scutil --proxy 2>/dev/null | awk '
@@ -792,11 +796,18 @@ cmd_netcheck() {   # droidcrate netcheck [--instance N]: find the hop where Andr
   if ! native_running "$inst" || ! adb connect "$serial" 2>/dev/null | holds connected; then
     fail "native '$inst' is not running (droidcrate serial native)"; return 1
   fi
+  line="$("$(native_dir "$inst")/run/droidcrate-engine" --version 2>/dev/null || true)"; line="${line##* }"
+  [[ -z "$line" || "$line" == "$ENGINE_VERSION" ]] || fail "this Android was started by engine $line, and droidcrate $VERSION comes with $ENGINE_VERSION: run 'droidcrate up'"
   dns="$(adb -s "$serial" shell dumpsys connectivity 2>/dev/null | grep -m1 -oE 'DnsAddresses: \[[^]]*\]' | tr -d '/' || true)"
   info "${dns:-DnsAddresses: unknown}"
-  [[ "$dns" != *10.0.2.3* ]] || info "10.0.2.3 is the engine's: it asks the DNS server the Mac uses at the moment"
+  [[ "$dns" != *10.0.2.3* || "$line" != "$ENGINE_VERSION" ]] || info "10.0.2.3 is the engine's: it asks macOS, which knows the VPN's rules"
   line="$(adb -s "$serial" shell "ping -c 1 -W 3 $probe 2>&1 | head -1" 2>/dev/null | tr -d '\r' || true)"
-  [[ "$line" == PING* ]] && pass "DNS lookup of $probe" || fail "Android can't resolve $probe ($line)"
+  if [[ "$line" == PING* ]]; then
+    names=1
+    pass "DNS lookup of $probe"
+    line="$(adb -s "$serial" shell "nc -w 5 $probe 443 </dev/null >/dev/null 2>&1; echo \$?" 2>/dev/null | tr -d '\r' || true)"
+    [[ "$line" == 0 ]] && pass "connection to $probe" || fail "Android can't connect to $probe"
+  else fail "Android can't resolve $probe ($line)"; fi
   line="$(adb -s "$serial" shell dumpsys connectivity 2>/dev/null | grep -m1 'NetworkAgentInfo{.*network{' || true)"
   [[ "$line" =~ [\&\ ]VALIDATED[\&\ ] ]] && pass "Android's own internet check (network VALIDATED)" \
     || fail "Android's own internet check has not passed (network not VALIDATED)"
@@ -809,8 +820,14 @@ cmd_netcheck() {   # droidcrate netcheck [--instance N]: find the hop where Andr
 
   if [[ $problems -gt 0 ]]; then
     echo
-    echo "If Android can't resolve names, point it at a DNS server your network allows:"
-    echo "  DROIDCRATE_DNS=<ip> droidcrate serial native        (Android restarts with the new setting)"
+    if [[ -z "$names" ]]; then
+      echo "Android can't resolve names. If you know a DNS server that your network allows, try that one:"
+      echo "  DROIDCRATE_DNS=<ip> droidcrate serial native        (Android restarts with the new setting)"
+    fi
+    if [[ -n "$issuer" ]]; then
+      echo "Android doesn't know your network's certificate, so apps refuse the connection. You can add it in Android's"
+      echo "Settings (Security, Encryption & credentials), but an app only accepts it if its developer allows that."
+    fi
     echo "If your network only lets traffic out through a proxy, give Android the proxy:"
     echo "  DROIDCRATE_PROXY=host:port droidcrate serial native   (or DROIDCRATE_PROXY_PAC=<url>)"
     return 1

@@ -55,6 +55,7 @@ The user's decisions of 2026-12-25: no VM features. The third backend, box (redr
 ## Releases
 - droidcrate: bump VERSION in `droidcrate` (and the README's badge), tag vX.Y.Z, then set the tag and revision in `Formula/droidcrate.rb`, GitHub release with `--latest`. Public since 2026-12-16, Apache-2.0 since 2026-12-18. It was called droidbox before.
 - Engine: its README's "Release" section, then `ENGINE_VERSION` and `ENGINE_SHA256` in `droidcrate`. Releases are in the engine's repo since 0.2.0; the 0.1.0 release that was here is deleted (2026-12-25), so droidcrate 0.1.7 can no longer install native.
+- 0.4.1 of both (2026-12-29): name lookups through macOS, for VPNs. To imitate such a VPN: `sandbox-exec -p '(version 1)(allow default)(deny network-outbound (remote ip "*:53"))'` in front of the engine or droidcrate; `test-android.sh` does so.
 - 0.4.0 of both (2026-12-29) is the first with `--api N` and with Android from Google. Android 7.1 to 9 and 17 are not wanted for now.
 - The engine has no Apple signature yet (the user's Apple account was locked); the next version should: Developer ID plus notarization, then set `ENGINE_TEAM`.
 
@@ -69,7 +70,7 @@ The user's decisions of 2026-12-25: no VM features. The third backend, box (redr
 - Android Studio shows "MANUFACTURER MODEL": native is "droidcrate native" (set by `install-parts.sh`). droidsim says "droidsim": its adb side has that built in, and neither its profiles, `DROIDSIM_CONFIG` nor `DROIDSIM_SYSROOT` change it (tried 2026-12-25).
 - State: `~/.droidcrate/native/<instance>` (a folder), with `.log`, `.net` (the boot args; a change restarts Android, data kept) and `.window.pid` next to it. Android and the window run in sessions of their own (`setsid`), so Ctrl-C doesn't end them.
 - Two instance names can map to the same port (`instance_index`): native refuses to start then, because adb would silently reach the other Android.
-- adb stays connected while `network off` is on. Android's own address 10.0.2.2 and its localhost are the Mac's localhost; 10.0.2.3 is DNS, answered by the server the Mac uses at the moment. `DROIDCRATE_DNS`, `DROIDCRATE_PROXY` and `DROIDCRATE_PROXY_PAC` become boot args (`androidboot.droidcrate_dns`, `_proxy`, `_proxy_exclude`, `_pac`) that the engine's `fill_ipconfig` turns into the Ethernet network's settings, not `settings global http_proxy`.
+- adb stays connected while `network off` is on. Android's own address 10.0.2.2 and its localhost are the Mac's localhost; 10.0.2.3 is DNS: the engine answers itself, by macOS's resolver (`src/names.c`, since 0.4.1), because a VPN like GlobalProtect may only let that one look names up. `DROIDCRATE_DNS`, `DROIDCRATE_PROXY` and `DROIDCRATE_PROXY_PAC` become boot args (`androidboot.droidcrate_dns`, `_proxy`, `_proxy_exclude`, `_pac`) that the engine's `fill_ipconfig` turns into the Ethernet network's settings, not `settings global http_proxy`.
 - Its network is Ethernet (eth0), so `svc wifi/data` does nothing; `droidcrate network off|on` toggles eth0.
 - `monkey` aborts ("SYS_KEYS has no physical keys"), so `launch_app` uses `cmd package resolve-activity` + `am start -W`.
 - Mock location needs `appops set com.android.shell android:mock_location allow` plus a `gps` test provider (`droidcrate location` does both). Fixes only reach foreground apps.
@@ -100,8 +101,8 @@ The user's decisions of 2026-12-25: no VM features. The third backend, box (redr
 - DNS goes through macOS getaddrinfo, so it follows the Mac's DNS, VPN included.
 
 ## Next steps
-0. The README's "What still needs fixing" is the list of open problems; keep it in step with the engine's "Known gaps". First on it: a stand-in Bluetooth adapter, because Settings' "Developer options" crashes on Android 14 and 15 without one (not tried yet)
+0. The README's "What still needs fixing" is the list of open problems; keep it in step with the engine's "Known gaps". Quick one: `SYS(reboot)` in the engine's `src/boot.c` has restart and power off swapped (0x1234567 and 0xa1b2c3d4 are Linux's restarts); once fixed, see what the window does on a restart. The big one: a stand-in Bluetooth adapter, because Settings' "Developer options" crashes on Android 14 and 15 without one (not tried yet)
 1. Sign and notarize the engine when the user's Apple account works
 2. Try `droidcrate test` on a real project (sim + native split); `--only native` ran TestingDroidSim's tests (Gradle needs JAVA_HOME)
-3. Try native on another Mac, on a corporate VPN and with a real bank app
+3. Hear whether 0.4.1 works on GlobalProtect (0.4.0 couldn't look names up there); try native on another Mac and with a real bank app
 4. Google Play services: a sign-in (the user types the account)
