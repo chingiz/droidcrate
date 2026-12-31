@@ -15,7 +15,7 @@
   <img alt="macOS on Apple Silicon" src="https://img.shields.io/badge/macOS-Apple%20Silicon-111?logo=apple&logoColor=white">
   <img alt="No virtual machine" src="https://img.shields.io/badge/virtual%20machine-none-257de0">
   <img alt="Android 7.0 and 10 to 16" src="https://img.shields.io/badge/Android-7.0%20%7C%2010%20to%2016-3ddc84?logo=android&logoColor=white">
-  <img alt="Version 0.4.3, experimental" src="https://img.shields.io/badge/version-0.4.3%20experimental-e8912d">
+  <img alt="Version 0.4.4, experimental" src="https://img.shields.io/badge/version-0.4.4%20experimental-e8912d">
   <a href="#license"><img alt="License: Apache 2.0, engine free for personal use" src="https://img.shields.io/badge/license-Apache%202.0%20%2B%20personal%20use%20engine-d22128"></a>
 </p>
 
@@ -197,19 +197,21 @@ Each version is a device of its own, here `api33`, with its own data and adb por
 | On disk, in GB | 1.0 | 1.2, 1.5 | 1.6 | 1.7, 2.0 | 2.0 | 2.2 |
 | Apps, window, adb, internet, `/sdcard`, sound | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
 | Permissions, deep links, location, rotation, going offline | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
-| Camera | not yet | not yet | not yet | ✅ | ✅ | ✅ |
-| Google Play services (microG) | not yet | not yet | not yet | not yet | ✅ | not yet |
-| Recording H.264 video | ❌ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| Camera | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| [Memory pages](#is-your-app-ready-for-16-kb-pages), in KB | 4 | 4 | 4 | 4 | 16, or 4 | 16, or 4 |
+| [Google Play services](#google-play-services) (microG) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| [`lldb`](#debugging-c-and-c) and crash reports for C and C++ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| Recording video (H.264) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
 | Screenshots of `FLAG_SECURE` screens | ❌ | ❌ | ❌ | ❌ | ✅ | ✅ |
 | Version of WebView | 52 | 74, 83 | 91, 95 | 101, 113 | 124 | 133 |
-| [Probes](#what-each-backend-can-do) passed, of 15 | 13 | 13 | 13 | 14 | 14, or 15 with Play services | 14 |
+| [Probes](#what-each-backend-can-do) passed, of 15: without, and with Play services | 14, 15 | 14, 15 | 14, 15 | 14, 15 | 14, 15 | 14, 15 |
 
 - **Android 12 to 14** run with the newer runtime of Android 15, so the first `up` also downloads that version if it isn't on your Mac. Phones get newer runtimes in the same way, as updates from Google.
 - **`FLAG_SECURE` screens** (bank apps use them) can't be taken as a screenshot up to Android 14. The window shows them on every version.
 - **Android 10** has a bug of its own that newer versions don't have: `am start -W` never returns for an activity that ends at once.
-- **Android 7.0** is as Google left it in 2017, which is what your users with old phones have, too. It doesn't know the certificate authority of Let's Encrypt, so apps can't open sites that use it (wikipedia.org is one), unless they bring that certificate themselves. `droidcrate certificates add letsencrypt.org` gives it to Android. Its own H.264 encoder crashes; VP8 works.
+- **Android 7.0** is as Google left it in 2017, which is what your users with old phones have, too. It doesn't know the certificate authority of Let's Encrypt, so apps can't open sites that use it (wikipedia.org is one), unless they bring that certificate themselves. `droidcrate certificates add wikipedia.org`, with the name of the site that you need, gives it to Android. One thing isn't as Google left it: its H.264 encoder had a bug and crashed here, so native repairs that file. Newer versions have the same repair from Google.
 
-Android 7.1 to 9, and 17, aren't there yet. What else is missing or broken is [below](#what-still-needs-fixing).
+Android 7.1 to 9, and 17, aren't there yet. What else is missing is [below](#what-still-needs-fixing).
 
 ## More about native
 
@@ -222,18 +224,10 @@ Android 7.1 to 9, and 17, aren't there yet. What else is missing or broken is [b
 
 ## What still needs fixing
 
-**Broken**
-
-- **There is no Bluetooth**, and some pages of Android's Settings crash because of that: "Developer options" on Android 14 and 15, "Accessibility" on 13 to 16, and "Connected devices" on 12 to 14 and 16. Until that is fixed, developer settings can be changed with adb, for example `adb shell setprop debug.layout true`.
-- On Android 11, "Power off" in the power menu hangs at "Shutting down…"; `droidcrate stop api30` ends it.
-- Settings shows a wrong size for the storage on Android 14 and older.
-- Android 7.0 has no OpenGL ES 1, and no WebGL in WebView.
-
 **Missing**
 
-- The camera on Android 7.0 to 12L, and Google Play services on every version but 15.
-- Debugging native code: `lldb` can't attach. Java and Kotlin debugging works.
-- Phones with 16 KB pages: native always has 4 KB pages, `--sim` has 16.
+- Bluetooth devices. On Android 12 and up you can switch Bluetooth on, and apps can search, but nobody is ever found. It is off at first. Android 7.0 to 11 have no Bluetooth.
+- OpenGL ES 1 on Android 7.0, 10 and 11, which only very old games use.
 - Drawing with the Mac's graphics chip. The CPU does it for now, which is slow for games.
 
 **Not tried yet**
@@ -242,17 +236,37 @@ Android 7.1 to 9, and 17, aren't there yet. What else is missing or broken is [b
 
 The engine's own list goes into more detail: [known gaps](https://github.com/chingiz/droidcrate-engine#known-gaps). If you find something else, please open an [issue](https://github.com/chingiz/droidcrate/issues).
 
+## Debugging C and C++
+
+If your app's native code crashes on native, Android writes its usual report with the callers: look for `*** ***` in `adb logcat`, or for the files in `/data/tombstones`.
+
+Android Studio's debugger works as on a phone. Choose **Native Only** or **Dual (Java + Native)** as the debug type of your run configuration, or attach to an app that is already running. You can set breakpoints, step, also from Java into C++, and look at variables. Watching a variable (watchpoints) isn't possible. I tried it on Android 7.0, 10 and 15, and its `lldb` on every version.
+
+`lldb` from the NDK can attach to your app, too, on every version of Android, and `strace` works in `adb shell`.
+
+If `lldb` 21, which comes with NDK r30, crashes while it attaches, type this first. It is a bug of that version, and phones meet it, too. Android Studio has a newer `lldb` and doesn't need it:
+
+```
+settings set target.parallel-module-load false
+```
+
 ## Is your app ready for 16 KB pages?
 
-Newer phones can have memory pages of 16 KB instead of 4, and Google Play [asks for support](https://developer.android.com/guide/practices/page-sizes) from apps that target Android 15 or newer. Only native libraries (`.so` files) can have a problem with it. `droidcrate run` looks at those in your APK and tells you which ones aren't ready:
+Newer phones can have memory pages of 16 KB instead of 4, and Google Play [asks for support](https://developer.android.com/guide/practices/page-sizes) from apps that target Android 15 or newer. Native has 16 KB pages on Android 15 and 16, so you see right away whether your app works there. Older versions have 4 KB, as their phones do.
+
+Only native libraries (`.so` files) can have a problem with it. `droidcrate run` looks at those in your APK and tells you which ones aren't ready:
 
 ```
 droidcrate: this app isn't ready for phones with 16 KB pages, and Google Play asks for that if it targets Android 15 or newer:
 droidcrate:   built for 4 KB: libfoo.so (take a newer version of the library, or build it with NDK r28 or newer)
-droidcrate:   native has 4 KB pages, so it runs here; sim has 16 KB. More: https://developer.android.com/guide/practices/page-sizes
+droidcrate:   native has 4 KB pages for it, so it runs here. To see what a phone with 16 KB does, add --pages 16. More: https://developer.android.com/guide/practices/page-sizes
 ```
 
-It is only a hint: the app starts all the same, and the exit code doesn't change. The check sees how a library was built and packed, but not whether its code expects pages of 4 KB. To try that, run the app with `--sim`, which has 16 KB pages.
+Such an app still runs: the device then starts with 4 KB pages. Its apps and data stay, and once the app is gone or updated, the next start has 16 KB again. `droidcrate test` does the same. The check sees how a library was built and packed, but not whether its code expects pages of 4 KB.
+
+- **Installed by Android Studio or `adb`?** droidcrate doesn't see that happen. If the app stops with `UnsatisfiedLinkError: dlopen failed`, run `droidcrate up`: it finds the app and restarts the device with 4 KB.
+- **To choose yourself**, add `--pages 16` or `--pages 4` to `up`, `run`, `serial` or `test`. The device keeps that until `--pages auto`. With `--pages 16`, Android 15 refuses a library that was built for 4 KB, and Android 16 runs the app and shows a warning, as phones do.
+- **With Google Play services** switched on, a device has 4 KB pages, because microG's own libraries are built for that.
 
 ## Split your instrumented tests
 
@@ -358,24 +372,25 @@ The first `droidcrate up` needs `dl.google.com`. If your company network blocks 
 
 ## Google Play services
 
-Many apps need Google Play services. Native can have, on Android 15, [microG](https://microg.org), an open-source replacement for them that [LineageOS](https://wiki.lineageos.org/) supports, too:
+Many apps need Google Play services. Native can have, on every version, [microG](https://microg.org), an open-source replacement for them that [LineageOS](https://wiki.lineageos.org/) supports, too:
 
 ```bash
 droidcrate google on       # downloads microG once (113 MB, from GitHub) and restarts Android in some 7 seconds
+droidcrate google on --api 33    # the same for Android 13's device
 droidcrate google          # on or off?
 droidcrate google off
 ```
 
-Your apps and data stay. The setting is kept for each instance (`--instance N`), and off to begin with. It takes 0.7 GB of disk and about 80 MB more memory. The very first start of an Android with it takes some 3 seconds longer, until Google knows it: apps that ask for push messages before that are refused.
+Your apps and data stay. The setting is kept for each instance (`--instance N`), and off to begin with. It takes 0.7 GB of disk for each version of Android and about 80 MB more memory. The very first start of an Android with it takes some 3 seconds longer, until Google knows it: apps that ask for push messages before that are refused.
 
 | Checked with Google's own libraries | |
 |---|---|
 | Google's test whether Play services are there (`GoogleApiAvailability`) | ✅ |
 | Location (`FusedLocationProviderClient`), also from `droidcrate location` | ✅ |
 | Google Maps in apps | ✅ about 28 pictures a second; the map is OpenStreetMap's |
-| Addresses of places (`Geocoder`) | ✅ from OpenStreetMap |
+| Addresses of places (`Geocoder`) | ✅ from OpenStreetMap; on Android 7.0 only after `droidcrate certificates add nominatim.openstreetmap.org` |
 | Security provider (`ProviderInstaller`) | ✅ |
-| Push messages (Firebase) | ✅ sent from the Firebase console, without a Google account on Android; also if the app is closed or Android was restarted |
+| Push messages (Firebase) | ✅ sent from the Firebase console, without a Google account on Android; also if the app is closed or Android was restarted. Tried with real messages on Android 15; on the others, only that the connection to Google is there |
 | Google sign-in | opens Google's sign-in page; not tried with an account yet |
 | Play Store, buying in apps | – |
 | Play Integrity | – so apps that insist on it, many bank apps among them, still refuse |
@@ -384,7 +399,7 @@ While it is on, Android introduces itself to Google's servers, as every phone do
 
 ## Camera
 
-Native has, on Android 15, a back and a front camera. They show a test picture, the word "droidcrate" with a moving line, until you switch on your Mac's camera:
+Native has a back and a front camera. They show a test picture, the word "droidcrate" with a moving line, until you switch on your Mac's camera:
 
 ```bash
 droidcrate camera on       # apps see what the Mac's camera sees
@@ -412,8 +427,8 @@ What it doesn't do:
 - **Android 17 and Espresso:** tests need Espresso ≥ 3.6 (3.7.0 is current). 3.5.x calls `InputManager.getInstance()`, which API 37 removed, so Compose clicks fail on droidsim and on the emulator alike.
 - **UI Automator on native:** `launcherPackageName` reports `com.android.settings` (FallbackHome). Wait on `currentPackageName` instead.
 - **Location is foreground-only:** fixes only reach foreground apps. A location test has to put an activity on screen first.
-- **16 KB pages:** native has 4 KB pages, as most phones do. For phones with 16 KB, see [above](#is-your-app-ready-for-16-kb-pages).
-- **No Bluetooth.** Android's own Settings doesn't expect that: its page "Accessibility" closes with an error on Android 13 and newer, and "Connected devices" on 12 to 14.
+- **16 KB pages:** Android 15 and 16 have them unless an app needs 4 KB, see [above](#is-your-app-ready-for-16-kb-pages).
+- **Bluetooth finds nobody.** Android 12 and up have a Bluetooth chip that native plays, so apps can switch it on and search. Your Mac's Bluetooth isn't connected to it.
 - **Native libraries:** apps that ship only x86_64 or 32-bit Arm `.so` files won't run, on any version of Android. arm64 libraries are fine.
 - The engine has its own list of [known gaps](https://github.com/chingiz/droidcrate-engine#known-gaps).
 

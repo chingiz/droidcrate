@@ -8,7 +8,7 @@
 #   0 ok/exited, 1 app crashed, 2 could not start, 3 ANR, 124 still running at timeout (launch-check pass)
 set -euo pipefail
 
-VERSION="0.4.3"
+VERSION="0.4.4"
 SCRIPT_DIR="$(src="${BASH_SOURCE[0]}"
   while [[ -L "$src" ]]; do   # follow symlinks (brew / install.sh link the CLI into a bin dir)
     dir="$(cd "$(dirname "$src")" && pwd)"; src="$(readlink "$src")"; [[ "$src" == /* ]] || src="$dir/$src"
@@ -18,8 +18,8 @@ SCRIPT_DIR="$(src="${BASH_SOURCE[0]}"
 SIM_BASE_PORT="${DROIDCRATE_SIM_BASE_PORT:-5585}"
 NATIVE_BASE_PORT="${DROIDCRATE_NATIVE_BASE_PORT:-5650}"
 ENGINE="${DROIDCRATE_ENGINE:-}"                       # droidcrate-engine's program, if it isn't where find_engine looks
-ENGINE_VERSION="0.4.3"                               # the engine that `droidcrate up` installs; it has a license of its own
-ENGINE_SHA256="1b13f02c0e39ade54d4d805276700bd7a815cb66bf5c1928d1f321036c065805"
+ENGINE_VERSION="0.4.4"                               # the engine that `droidcrate up` installs; it has a license of its own
+ENGINE_SHA256="fe446d0cad22b76756d9f486b01d8c8d0d0d2ee32c0cae2e17fa88294d66b4c7"
 ENGINE_TEAM="XM463C4298"                             # the Apple team that has to have signed it (since 0.4.3)
 ENGINE_REPO="https://github.com/chingiz/droidcrate-engine"
 ENGINE_URL="$ENGINE_REPO/releases/download/v$ENGINE_VERSION/droidcrate-engine-$ENGINE_VERSION-arm64.tar.gz"
@@ -31,6 +31,9 @@ OLD_VM="${DROIDCRATE_VM:-droidcrate}"                 # the Lima VM that 0.1 mad
 SHOW_SECURE="${DROIDCRATE_SHOW_SECURE:-1}"            # 1: show FLAG_SECURE screens in the window and screenshots
 DEFAULT_API=35                                       # Android 15
 API=""                                               # the version that --api asked for
+PAGES=""                                             # what --pages asked for: 4, 16 or auto
+
+NO_GOOGLE_16K="microG's own libraries are built for pages of 4 KB, so Google Play services can't run with --pages 16"
 
 mkdir -p "$STATE_DIR"
 
@@ -98,16 +101,18 @@ apk_uses_gms() {
     | holds -E 'com\.google\.android\.(gms\.version|geo\.API_KEY)|com\.google\.firebase'
 }
 
-libs_not_16k() {   # libs_not_16k <apk>: its 64-bit native libraries that phones with 16 KB pages can't load: "built <name>" or "packed <name>" for each
+libs_not_16k() {   # libs_not_16k <apk>...: 64-bit native libraries that phones with 16 KB pages can't load: "built <name> <apk>" or "packed <name> <apk>" for each
   # The two rules are those of https://developer.android.com/guide/practices/page-sizes: the parts of the library that get
   # loaded are aligned to 16 KB, and one that isn't compressed also starts at a multiple of 16 KB in the APK.
-  perl - "$1" 2>/dev/null <<'PERL'
+  perl - "$@" 2>/dev/null <<'PERL'
 use strict; use Compress::Raw::Zlib;
-open(my $f, "<:raw", $ARGV[0]) or exit 1;
+my $f;
 sub at { my ($where, $n) = @_; my $b = ""; seek($f, $where, 0); read($f, $b, $n); return $b }
+APK: for my $apk (@ARGV) {
+open($f, "<:raw", $apk) or next;
 my $size = -s $f; my $n = $size < 65557 ? $size : 65557;
 my $end = at($size - $n, $n); my $i = length $end;   # the end of the zip's list; a comment may follow, of the length that it says
-do { $i = $i > 0 ? rindex($end, "PK\5\6", $i - 1) : -1; exit 1 if $i < 0 } until $n - $i >= 22 && $n - $i - 22 == unpack("v", substr($end, $i + 20, 2));
+do { $i = $i > 0 ? rindex($end, "PK\5\6", $i - 1) : -1; next APK if $i < 0 } until $n - $i >= 22 && $n - $i - 22 == unpack("v", substr($end, $i + 20, 2));
 my ($len, $from) = unpack("VV", substr($end, $i + 12, 8));
 my $list = at($from, $len); my %bad;
 for (my $p = 0; substr($list, $p, 4) eq "PK\1\2"; ) {
@@ -133,7 +138,8 @@ for (my $p = 0; substr($list, $p, 4) eq "PK\1\2"; ) {
   }
   $bad{$name} ||= "packed" if $method == 0 && $data % 16384;
 }
-print "$bad{$_} $_\n" for sort keys %bad;
+print "$bad{$_} $_ $apk\n" for sort keys %bad;
+}
 PERL
 }
 
@@ -141,14 +147,15 @@ names() {   # names <built|packed>: those of the list on stdin, on one line and 
   awk -v what="$1" '$1 == what { n++; if (n <= 5) s = s (n > 1 ? ", " : "") $2 } END { if (n > 5) s = s " and " n - 5 " more"; print s }'
 }
 
-check_16k() {   # check_16k <apk> <backend>: only a hint, the app is started all the same. Native has 4 KB pages, droidsim the Mac's 16 KB
-  local bad built packed here="native has 4 KB pages, so it runs here; sim has 16 KB."; bad="$(libs_not_16k "$1" || true)"
+check_16k() {   # check_16k <apk> <backend>: only a hint, the app is started all the same. native_start chooses the size of native's pages; droidsim has the Mac's 16 KB
+  local bad built packed here="native has 4 KB pages for it, so it runs here. To see what a phone with 16 KB does, add --pages 16."; bad="$(libs_not_16k "$1" || true)"
   [[ -n "$bad" ]] || return 0
   built="$(names built <<<"$bad")"; packed="$(names packed <<<"$bad")"
   log "this app isn't ready for phones with 16 KB pages, and Google Play asks for that if it targets Android 15 or newer:"
   [[ -z "$built" ]]  || log "  built for 4 KB: $built (take a newer version of the library, or build it with NDK r28 or newer)"
   [[ -z "$packed" ]] || log "  not aligned in the APK: $packed (build it with Android Gradle plugin 8.5.1 or newer)"
-  [[ "$2" != sim ]]  || here="sim has 16 KB pages, too, so it may crash here; with --native it runs."
+  [[ "$2" != sim ]]      || here="sim has 16 KB pages, so it may crash here; with --native it runs."
+  [[ "$PAGES" != 16 ]]   || here="you asked for 16 KB pages, so it may crash here; without --pages 16 it runs."
   log "  $here More: https://developer.android.com/guide/practices/page-sizes"
 }
 
@@ -183,9 +190,16 @@ wait_booted() {   # wait_booted <serial> <command that shows its logs> [pid whos
   # Android mounts the shared storage a moment later; an app that starts now would not find its files there.
   # (Android 7 makes the folder "Android" only for the first app that wants it, so there any other will do.)
   # Android 10 also starts its backup service then, and an app that is installed before that waits for it forever.
+  # And now and then a new device's first screen (Android 11: 1 of 10) ends in the moment in which Android restarts it, and the
+  # launcher never comes. Then the screen stays black until somebody starts it.
   tmo 10 adb -s "$serial" shell '
     sdk=$(getprop ro.build.version.sdk) i=0
     until [ -d /sdcard/Android ] || { [ "$sdk" = 24 ] && [ -n "$(ls /sdcard 2>/dev/null)" ]; } || [ $i -ge 50 ]; do sleep 0.1; i=$((i + 1)); done
+    n=0; while :; do
+      case "$(dumpsys window | grep mFocusedApp= | head -n 1)" in *=null*|*FallbackHome*|*sdksetup*) ;; *) break ;; esac
+      [ $n -lt 15 ] || { am start -W -a android.intent.action.MAIN -c android.intent.category.HOME; break; }
+      sleep 0.1; n=$((n + 1))
+    done
     [ "$sdk" = 29 ] || exit 0
     until [ -n "$(dumpsys backup)" ] || [ $i -ge 50 ]; do sleep 0.1; i=$((i + 1)); done' >/dev/null 2>&1 || true
 }
@@ -238,7 +252,7 @@ native_running() { ENGINE="$(find_engine)" && "$ENGINE" status "$(native_dir "$1
 # A device keeps the version it was made with. It is written in <instance>.android.
 has_android()    { [[ -e "$1/rootfs-$2.ready" ]]; }      # has_android <engine's folder> <api>: whether its files are there
 all_versions()   { (cd "$1/versions" 2>/dev/null && ls -d [0-9]* | tr '\n' ' '); }
-version_of() {   # version_of <engine's folder> <api> <RELEASE|DOWNLOAD|DISK>
+version_of() {   # version_of <engine's folder> <api> <RELEASE|DOWNLOAD|DISK|HAS>
   [[ "$2" =~ ^[0-9]+$ && -f "$1/versions/$2/version" ]] || die "there is no Android with API $2 here. These are: $(all_versions "$1")"
   (. "$1/versions/$2/version"; echo "${!3:-}")
 }
@@ -263,6 +277,36 @@ choose_api() {   # choose_api <instance> [fresh]: the same, but --api wins if th
   fi
   echo "$has"
 }
+# Phones with new Android versions have memory pages of 16 KB, and so does native since Android 15. Only apps whose libraries are
+# built for 4 KB can't run there, so a device that has one gets pages of 4 KB. It can change at every start; its data stays.
+pages_given()    { case "${1:-}" in 4|16|auto) PAGES="$1" ;; *) die "--pages is 4 or 16 (KB), or auto" ;; esac; }
+running_16k()    { [[ "$(cat "$(native_dir "$1").net" 2>/dev/null)" == *pages=16,* ]]; }   # whether this device was last started with 16 KB
+apps_for_4k() {  # apps_for_4k <instance> [apk]...: the apps that need pages of 4 KB, of those given and those installed, on one line
+  local f files=() app="$(native_dir "$1")/data/app"; shift
+  while IFS= read -r f; do files+=("$f"); done < <(for f in "$@"; do echo "$f"; done; find "$app" -name '*.apk' 2>/dev/null)
+  [[ ${#files[@]} -gt 0 ]] || return 0
+  # an installed one is at data/app/~~X/PACKAGE-Y/base.apk
+  libs_not_16k "${files[@]}" | cut -d' ' -f3- | sed -E 's|.*/data/app/(.*/)?([^/-]+)-[^/]+/[^/]+$|\2|; s|.*/||' | awk '!had[$0]++ { s = s (s ? ", " : "") $0 } END { print s }'
+}
+choose_pages() { # choose_pages <instance> <its api> [apk]...: prints 4 or 16, and why if that isn't the usual
+  local inst="$1" api="$2" dir want apps; dir="$(native_dir "$1")"; shift 2
+  want="${PAGES:-$(cat "$dir.pages" 2>/dev/null || true)}"
+  if ! has_part 16k "$api"; then
+    [[ "$PAGES" != 16 ]] || only_with 16k "$inst" "$api" "there are pages of 16 KB"
+    echo 4; return
+  fi
+  if [[ -e "$dir.google" ]]; then
+    [[ "$PAGES" != 16 ]] || die "$NO_GOOGLE_16K (droidcrate google off --instance $inst)"
+    echo 4; return
+  fi
+  case "$want" in 4|16) echo "$want"; return ;; esac
+  apps="$(apps_for_4k "$inst" "$@" || true)"
+  if [[ -n "$apps" ]]; then
+    ! running_16k "$inst" || log "'$inst' gets memory pages of 4 KB, because of $apps"
+    echo 4
+  else echo 16; fi
+}
+has_part() { [[ " $(version_of "$(engine_home "$ENGINE")" "$2" HAS) " == *" $1 "* ]]; }   # has_part <camera|google|16k> <api>
 need_android() { # need_android <api>: what --api asks for is downloaded, if it isn't there yet
   local home name; home="$(engine_home "$ENGINE")"
   ! has_android "$home" "$1" || return 0
@@ -271,7 +315,7 @@ need_android() { # need_android <api>: what --api asks for is downloaded, if it 
   [[ -n "$API" ]] || die "$name isn't on this Mac (run: droidcrate up$(api_flag "$1"))"
   "$home/scripts/setup.sh" --api "$1" >&2 || die "could not set up $name; run 'droidcrate up$(api_flag "$1")' to continue"
 }
-only_with() {    # only_with <camera|google> <instance> <its api> <what>: not each version has everything yet. HAS in versions/<api>/version says it
+only_with() {    # only_with <camera|google|16k> <instance> <its api> <what>: not each version has everything yet. HAS in versions/<api>/version says it
   local home name v with=""; home="$(engine_home "$ENGINE")"
   name="$(android_name "$3")" || exit 2
   for v in $(all_versions "$home"); do
@@ -279,6 +323,7 @@ only_with() {    # only_with <camera|google> <instance> <its api> <what>: not ea
     [[ "$v" != "$3" ]] || return 0
     with="${with:+$with, }$(version_of "$home" "$v" RELEASE)"
   done
+  [[ -n "$with" ]] || die "this needs a newer engine (run: droidcrate up)"
   die "$4 only with Android $with for now, and '$2' is $name"
 }
 
@@ -389,8 +434,8 @@ google_hello() {   # google_hello <file>: a new Android with microG introduces i
   if [[ -s "$1" ]]; then sleep 2; else log "couldn't reach Google; push messages won't work yet"; fi
 }
 
-native_start() {   # native_start <instance> <profile> [fresh]
-  local inst="$1" profile="$2" fresh="${3:-}" dir serial w h dpi a net="" args=() pid known api name root
+native_start() {   # native_start <instance> <profile> [fresh|""] [apk]...: the APKs are those that it is going to run
+  local inst="$1" profile="$2" fresh="${3:-}" dir serial w h dpi a net="" args=() pid known api name root pages bluetooth_off=""
   [[ "$inst" =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ ]] || die "an instance name has only letters, digits, '.', '_' and '-'"
   need_engine
   need adb "Install Android platform-tools: brew install --cask android-platform-tools"
@@ -410,11 +455,18 @@ native_start() {   # native_start <instance> <profile> [fresh]
   fi
 
   if [[ -n "$fresh" ]]; then
-    native_stop "$inst"; rm -rf "$dir"
+    native_stop "$inst"; rm -rf "$dir"; rm -f "$dir.pages"
     [[ ! -d "$STATE_DIR/before/$inst" ]] || : >"$STATE_DIR/before/$inst.moved"   # not wanted here any more
     mkdir -p "$STATE_DIR/native"; echo "$api" >"$dir.android"
   fi
   native_put_aside "$inst" "$api"
+  shift 2; [[ $# -eq 0 ]] || shift
+  pages="$(choose_pages "$inst" "$api" "$@")" || exit 2
+  case "$PAGES" in 4|16) mkdir -p "$STATE_DIR/native"; echo "$PAGES" >"$dir.pages" ;; auto) rm -f "$dir.pages" ;; esac
+  # One that runs with 4 KB for no reason any more gets its 16 at its next start: it isn't worth a restart
+  if [[ "$pages" == 16 && ! -e "$dir.pages" && -z "$PAGES" && "$(cat "$dir.net" 2>/dev/null || true)" == "$net" ]] && native_running "$inst"; then pages=4; fi
+  if [[ "$pages" == 16 ]]; then net="${net}pages=16,"; fi
+  if has_part 16k "$api"; then args+=(--pages "$pages"); fi
   if native_running "$inst" && [[ "$(cat "$dir.net" 2>/dev/null)" != "$net" ]]; then
     log "native '$inst' was started with other settings; restarting it, data is kept"
     native_stop "$inst"
@@ -423,6 +475,16 @@ native_start() {   # native_start <instance> <profile> [fresh]
     ! nc -z -G 1 127.0.0.1 "${serial##*:}" 2>/dev/null \
       || die "port ${serial##*:} is in use, perhaps by another native instance; use another --instance, or DROIDCRATE_NATIVE_BASE_PORT"
     mkdir -p "$STATE_DIR/native"
+    # Up to 0.4.3, moving a device to Google's Android 15 took along what apps had made there for the old edition, in code_cache.
+    # Android empties these folders when it is updated, so do it here, once. The rest of an app's data stays.
+    if [[ "$api" == 35 && -d "$dir/data" && ! -e "$dir/code_cache.emptied" ]]; then
+      find "$dir"/data/data/*/code_cache "$dir"/data/user_de/0/*/code_cache -mindepth 1 -delete 2>/dev/null || true
+      : >"$dir/code_cache.emptied"
+    fi
+    # Bluetooth came after 0.4.3 and is off on a new device. An older one remembers "on" from the time when it had none.
+    if (( api >= 31 )) && [[ ! -e "$dir/bluetooth.off" ]]; then
+      if [[ -d "$dir/data" ]]; then bluetooth_off=1; else mkdir -p "$dir"; : >"$dir/bluetooth.off"; fi
+    fi
     printf '%s' "$net" >"$dir.net"; echo "$profile" >"$dir.profile"
     log "starting $name '$inst' ($profile) on port ${serial##*:}"
     # In a session of its own: Ctrl-C and closing the terminal end droidcrate, not Android.
@@ -433,6 +495,11 @@ native_start() {   # native_start <instance> <profile> [fresh]
   known="$dir/data/data/com.google.android.gms/shared_prefs/checkin.xml"
   wait_booted "$serial" "droidcrate logs $inst" "${pid:-}"
   show_secure_screens "$serial"
+  # (On 12 this command prints an error after it has done its work, so ask Android whether it did.)
+  if [[ -n "$bluetooth_off" ]] && tmo 15 adb -s "$serial" shell 'svc bluetooth disable
+    i=0; until [ "$(settings get global bluetooth_on)" = 0 ]; do [ $i -lt 30 ] || exit 1; sleep 0.2; i=$((i + 1)); done' >/dev/null 2>&1; then
+    : >"$dir/bluetooth.off"
+  fi
   native_move "$inst"
   if [[ -n "${pid:-}" && -e "$dir.google" && ! -s "$known" ]]; then google_hello "$known"; fi
   echo "$serial"
@@ -506,10 +573,11 @@ cmd_up() {   # set native up, or update it, then start a device and open its win
       --headless) headless=1; shift ;;
       --accept-license) license="$1"; shift ;;
       --api) api_given "${2:-}"; shift 2 ;;
+      --pages) pages_given "${2:-}"; shift 2 ;;
       --instance|--profile) [[ $# -ge 2 ]] || die "$1 needs a value"
                             if [[ "$1" == --instance ]]; then inst="$2"; else profile="$2"; fi; shift 2 ;;
       --native|--accept-eula) shift ;;   # what 0.1.7 called it, and what did something there
-      *) die "usage: droidcrate up [--api N] [--headless] [--instance NAME] [--profile phone|tablet|...] [--accept-license]" ;;
+      *) die "usage: droidcrate up [--api N] [--headless] [--pages 4|16|auto] [--instance NAME] [--profile phone|tablet|...] [--accept-license]" ;;
     esac
   done
   profile_display "$profile" >/dev/null
@@ -537,6 +605,7 @@ cmd_run() {
       --needs) needs="$2"; shift 2 ;;            # permissions,deeplinks,multiprocess,network,...
       --timeout) timeout="$2"; shift 2 ;;
       --api) api_given "${2:-}"; shift 2 ;;
+      --pages) pages_given "${2:-}"; shift 2 ;;
       --headless) headless=1; shift ;;
       --instance) inst="$2"; shift 2 ;;
       --profile) profile="$2"; shift 2 ;;
@@ -546,11 +615,15 @@ cmd_run() {
       *) apk="$1"; shift ;;
     esac
   done
-  [[ -n "$apk" && -f "$apk" ]] || die "usage: droidcrate run app.apk [--sim|--native] [--api N] [--needs permissions,...] [--headless] [--timeout S]"
+  [[ -n "$apk" && -f "$apk" ]] || die "usage: droidcrate run app.apk [--sim|--native] [--api N] [--needs permissions,...] [--headless] [--pages 4|16|auto] [--timeout S]"
 
   case "$backend" in auto|sim|native) ;; box) no_box ;; *) die "unknown backend '$backend' (sim|native)" ;; esac
   if [[ -n "$API" ]]; then
     [[ "$backend" != sim ]] || die "only native has a choice of Android versions (--api)"
+    backend=native
+  fi
+  if [[ -n "$PAGES" ]]; then
+    [[ "$backend" != sim ]] || die "sim always has pages of 16 KB, the Mac's; --pages is for native"
     backend=native
   fi
   inst="${inst:-$(api_instance)}"
@@ -576,10 +649,11 @@ cmd_run() {
   fi
 
   # native: real Android behind adb
-  if [[ ! -e "$(native_dir "$inst").google" && "$(instance_api "$inst")" == "$DEFAULT_API" ]] && apk_uses_gms "$apk"; then
+  local serial api; need_engine; api="$(choose_api "$inst" "$fresh")" || exit 2
+  if [[ ! -e "$(native_dir "$inst").google" ]] && has_part google "$api" && apk_uses_gms "$apk"; then
     log "this app uses Google Play services; to switch them on: droidcrate google on$([[ "$inst" == a1 ]] || echo " --instance $inst")"
   fi
-  local serial; serial="$(native_start "$inst" "$profile" "$fresh")" || exit 2
+  serial="$(native_start "$inst" "$profile" "$fresh" "$apk")" || exit 2
   [[ -z "$pkg" ]] && pkg="$(apk_package "$apk")"
   if [[ ",$needs," == *",permissions,"* ]]; then
     # Clean install with nothing granted, so the real permission dialogs appear.
@@ -619,17 +693,29 @@ cmd_serial() {   # droidcrate serial sim|native [--api N] [--instance N] [--prof
       --instance) inst="$2"; shift 2 ;;
       --profile) profile="$2"; shift 2 ;;
       --api) api_given "${2:-}"; shift 2 ;;
+      --pages) pages_given "${2:-}"; shift 2 ;;
       *) die "unknown flag $1" ;;
     esac
   done
-  [[ -z "$API" || "$backend" != sim ]] || die "only native has a choice of Android versions (--api)"
+  [[ -z "$API$PAGES" || "$backend" != sim ]] || die "only native has a choice of Android versions (--api) and of pages (--pages)"
   inst="${inst:-$(api_instance)}"
   case "$backend" in
     sim) sim_start_adbd "$inst" ;;
     box) no_box ;;
     native) native_start "$inst" "$profile" ;;
-    *) die "usage: droidcrate serial sim|native [--api N] [--instance NAME]" ;;
+    *) die "usage: droidcrate serial sim|native [--api N] [--pages 4|16|auto] [--instance NAME]" ;;
   esac
+}
+
+project_apks() { find . \( -name node_modules -o -name .gradle \) -prune -o -path '*/build/outputs/apk/*' -name '*.apk' -print 2>/dev/null; }
+
+native_tests() {   # native_tests <instance> [again]: cmd_test's tests on native; "again" only if that instance has another size of pages now
+  local serial f apks=()
+  while IFS= read -r f; do apks+=("$f"); done < <(project_apks)
+  serial="$(native_start "$1" phone "" ${apks[@]+"${apks[@]}"})" || exit 2
+  [[ -z "${2:-}" ]] || ! running_16k "$1" || return 1
+  log "native: tests WITH @${ANNOTATION##*.} on $serial"
+  ANDROID_SERIAL="$serial" "$gradle" "$task" "-Pandroid.testInstrumentationRunnerArguments.annotation=$ANNOTATION"
 }
 
 cmd_test() {   # run connected tests: unannotated on sim, annotated on native
@@ -639,14 +725,16 @@ cmd_test() {   # run connected tests: unannotated on sim, annotated on native
       --annotation) ANNOTATION="$2"; shift 2 ;;
       --task) task="$2"; shift 2 ;;
       --only) only="$2"; shift 2 ;;    # sim|native
-      --api) api_given "${2:-}"; [[ "$API" == "$DEFAULT_API" ]] || inst="t-api$API"; shift 2 ;;   # for the tests on native
+      --api) api_given "${2:-}"; shift 2 ;;   # for the tests on native
+      --pages) pages_given "${2:-}"; shift 2 ;;
       --native) shift ;;               # the default
       *) die "unknown flag $1" ;;
     esac
   done
+  [[ -z "$API" || "$API" == "$DEFAULT_API" ]] || inst="t-api$API"
   [[ -x "$gradle" ]] || die "run from your project root (no ./gradlew here)"
   [[ -n "$ANNOTATION" ]] || die "set --annotation com.your.pkg.NeedsFullAndroid (or DROIDCRATE_ANNOTATION)"
-  local rc_sim=skipped rc_native=skipped serial
+  local rc_sim=skipped rc_native=skipped serial built=1
   case "$only" in ""|sim|native) ;; box) no_box ;; *) die "--only takes sim or native" ;; esac
   [[ "$only" == sim ]] || need_engine   # before the tests on sim, not after them
 
@@ -657,10 +745,10 @@ cmd_test() {   # run connected tests: unannotated on sim, annotated on native
       "-Pandroid.testInstrumentationRunnerArguments.notAnnotation=$ANNOTATION" && rc_sim=pass || rc_sim=FAIL
   fi
   if [[ "$only" != sim ]]; then
-    serial="$(native_start "$inst" phone)" || exit 2
-    log "native: tests WITH @${ANNOTATION##*.} on $serial"
-    ANDROID_SERIAL="$serial" "$gradle" "$task" \
-      "-Pandroid.testInstrumentationRunnerArguments.annotation=$ANNOTATION" && rc_native=pass || rc_native=FAIL
+    [[ -n "$(project_apks)" ]] || built=""
+    native_tests "$inst" && rc_native=pass || rc_native=FAIL
+    # A first run has only now built the APKs, and they say whether the app needs memory pages of 4 KB
+    if [[ "$rc_native" == FAIL && -z "$built" ]] && running_16k "$inst"; then native_tests "$inst" again && rc_native=pass; fi
   fi
   log "results: sim=$rc_sim native=$rc_native"
   [[ "$rc_sim $rc_native" != *FAIL* ]]
@@ -815,6 +903,7 @@ cmd_google() {   # droidcrate google [on|off] [--instance N]: Google Play servic
   if [[ -z "$want" ]]; then if [[ -e "$dir.google" ]]; then echo on; else echo off; fi; return; fi
   if [[ "$want" == on ]]; then
     api="$(choose_api "$inst")" || exit 2
+    [[ "$(cat "$dir.pages" 2>/dev/null)" != 16 ]] || die "$NO_GOOGLE_16K, which '$inst' has (droidcrate up --pages auto$([[ "$inst" == a1 ]] || echo " --instance $inst"))"
     only_with google "$inst" "$api" "Google Play services work"
     need_android "$api"
     google_setup "$api"
@@ -995,7 +1084,7 @@ cmd_status() {
     for f in "$STATE_DIR"/native/*/; do
       [[ -d "$f" ]] || continue
       local i; i="$(basename "$f")"
-      native_running "$i" && echo "  native $i  $(native_serial "$i")  $(android_name "$(instance_api "$i")")$([[ ! -e "${f%/}.google" ]] || echo "  with Google Play services")"
+      native_running "$i" && echo "  native $i  $(native_serial "$i")  $(android_name "$(instance_api "$i")")$(! running_16k "$i" || echo "  with 16 KB pages")$([[ ! -e "${f%/}.google" ]] || echo "  with Google Play services")"
     done
   else echo "engine: not installed (run: droidcrate up)"
   fi
@@ -1110,6 +1199,8 @@ droidcrate $VERSION: run Android apps locally, without the emulator and without 
                                       (downloads Android from Google once, 769 MB)
       --api N                       another version than Android 15: 24 is Android 7.0, 29 to 36 are 10 to 16. It is a
                                     device of its own, named apiN. All commands below take --api, too
+      --pages 4|16|auto             the size of memory pages, in KB; also for run, serial and test. You rarely need it:
+                                    Android 15 and 16 have 16 KB, as new phones do, or 4 KB if one of your apps needs that
       --headless --instance N --profile phone|tablet|...
       --accept-license              for scripts: you accept Google's license for Android's files
   droidcrate versions                 the versions of Android there are, their size, and which are on this Mac
